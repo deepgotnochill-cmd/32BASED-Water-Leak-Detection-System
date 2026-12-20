@@ -1,0 +1,2575 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AquaNova — Intelligent Water Infrastructure Platform</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg-app: #061219;
+      --bg-panel: rgba(9, 23, 32, 0.86);
+      --bg-card: rgba(12, 31, 43, 0.72);
+      --border: rgba(125, 211, 252, 0.16);
+      --border-strong: rgba(45, 212, 191, 0.45);
+      --text-main: #f0f9ff;
+      --text-muted: #94a3b8;
+      --teal: #2dd4bf;
+      --cyan: #38bdf8;
+      --amber: #fbbf24;
+      --coral: #fb7185;
+      --violet: #a78bfa;
+      --shadow: 0 20px 50px rgba(0, 0, 0, 0.42);
+    }
+    html[data-theme="light"] {
+      --bg-app: #eaf2f6;
+      --bg-panel: rgba(255, 255, 255, 0.90);
+      --bg-card: rgba(241, 245, 249, 0.92);
+      --border: rgba(15, 23, 42, 0.12);
+      --border-strong: rgba(13, 148, 136, 0.48);
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --shadow: 0 18px 40px rgba(15, 23, 42, 0.12);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg-app); color: var(--text-main);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .panel {
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+    }
+    .subcard {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+    .thin-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+    .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+    .thin-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 999px; }
+
+    #viewport-wrap {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      cursor: grab; touch-action: none;
+    }
+    #viewport-wrap:active { cursor: grabbing; }
+
+    .mode-pill.active {
+      background: linear-gradient(135deg, rgba(45, 212, 191, 0.24), rgba(56, 189, 248, 0.22));
+      border-color: var(--border-strong);
+      color: var(--text-main);
+      box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.18);
+    }
+    html[data-theme="light"] .mode-pill.active {
+      background: #0f766e; color: #ffffff; border-color: #0f766e;
+    }
+
+    .chip.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: rgba(56, 189, 248, 0.72);
+      color: var(--text-main);
+    }
+    html[data-theme="light"] .chip.active {
+      background: #0284c7; color: #ffffff; border-color: #0284c7;
+    }
+
+    .pin3d {
+      position: absolute; transform: translate(-50%, -100%);
+      pointer-events: auto; cursor: pointer; user-select: none; white-space: nowrap;
+      transition: transform 0.15s ease, opacity 0.2s ease;
+    }
+    .pin3d:hover { transform: translate(-50%, -106%) scale(1.04); z-index: 25; }
+
+    .pulse-dot { animation: pd 1.8s infinite ease-in-out; }
+    @keyframes pd { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.38); opacity: 0.55; } }
+
+    input[type="range"] {
+      accent-color: #14b8a6;
+    }
+    .cmd-tab.active {
+      background: rgba(45, 212, 191, 0.18);
+      border-color: var(--border-strong);
+      color: var(--text-main);
+    }
+    html[data-theme="light"] .cmd-tab.active {
+      background: #0f766e; color: #fff; border-color: #0f766e;
+    }
+    .hidden-ui { opacity: 0 !important; pointer-events: none !important; }
+  </style>
+</head>
+<body>
+
+  <!-- 3D WebGL Viewport -->
+  <div id="viewport-wrap" aria-label="Interactive AquaNova 3D Simulation"></div>
+
+  <!-- 2D Schematic Fallback (used automatically if WebGL fails OR toggled manually) -->
+  <div id="fallback-2d" class="hidden fixed inset-0 z-10 flex items-center justify-center p-6 pt-20 pb-24">
+    <div class="panel rounded-3xl p-6 w-full max-w-4xl">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h2 class="text-base font-bold">2D Engineering Schematic View</h2>
+          <p class="text-xs opacity-75">Lightweight fallback synchronized to the live hydraulic engine</p>
+        </div>
+        <span id="fb-status" class="text-xs font-semibold px-2.5 py-1 rounded-full subcard">Normal</span>
+      </div>
+      <svg id="schematic-svg" viewBox="0 0 820 260" class="w-full h-auto"></svg>
+    </div>
+  </div>
+
+  <!-- Projected 3D Labels Layer -->
+  <div id="labels-3d" class="fixed inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+  <!-- TOP NAVIGATION BAR -->
+  <header class="fixed top-2.5 left-2.5 right-2.5 z-40 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <!-- Brand -->
+    <div class="panel rounded-2xl px-3 py-1.5 flex items-center gap-2.5 pointer-events-auto">
+      <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-teal-400 to-sky-500 flex items-center justify-center shrink-0">
+        <svg class="w-4.5 h-4.5 text-slate-950" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+      </div>
+      <div class="leading-tight">
+        <div class="flex items-center gap-1.5">
+          <span class="font-bold text-sm tracking-tight">AquaNova</span>
+          <span class="hidden sm:inline-flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-teal-400/15 text-teal-400 border border-teal-400/30">
+            <span class="w-1.5 h-1.5 rounded-full bg-teal-400 pulse-dot"></span>Simplified Sim
+          </span>
+        </div>
+        <div class="text-[10px] opacity-70 hidden sm:block">Every Drop Accounted For · Inventathon 2.0</div>
+      </div>
+    </div>
+
+    <!-- 3 Interconnected Modes -->
+    <div class="panel rounded-2xl p-1 flex items-center gap-1 pointer-events-auto">
+      <button data-mode="city" class="mode-pill px-2.5 py-1.5 rounded-xl border border-transparent text-xs font-semibold opacity-90 hover:opacity-100 whitespace-nowrap transition">Mode A · City</button>
+      <button data-mode="twin" class="mode-pill active px-2.5 py-1.5 rounded-xl border border-transparent text-xs font-semibold opacity-90 hover:opacity-100 whitespace-nowrap transition">Mode B · Twin</button>
+      <button data-mode="command" class="mode-pill px-2.5 py-1.5 rounded-xl border border-transparent text-xs font-semibold opacity-90 hover:opacity-100 whitespace-nowrap transition">Mode C · Command</button>
+    </div>
+
+    <!-- Actions -->
+    <div class="panel rounded-2xl p-1 flex items-center gap-1 pointer-events-auto">
+      <button id="btn-judge-demo" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-teal-400 to-sky-400 text-slate-950 hover:brightness-110 whitespace-nowrap transition">Start Judge Demo</button>
+      <button id="btn-2d" class="chip px-2 py-1.5 rounded-xl border border-transparent text-[11px] font-medium hover:bg-white/5" title="Toggle 2D schematic fallback">2D</button>
+      <button id="btn-theme" class="chip px-2 py-1.5 rounded-xl border border-transparent text-[11px] font-medium hover:bg-white/5" title="Toggle dark/light exhibition mode">Light</button>
+      <button id="btn-pause" class="chip active px-2 py-1.5 rounded-xl border border-transparent text-[11px] font-medium hover:bg-white/5" title="Pause or resume simulation (Space)">Live</button>
+      <button id="btn-reset-all" class="chip px-2 py-1.5 rounded-xl border border-transparent text-[11px] font-medium hover:bg-white/5" title="Deterministic reset (R)">Reset</button>
+    </div>
+  </header>
+
+  <!-- CINEMATIC INTRO OVERLAY -->
+  <div id="intro-overlay" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm transition-opacity duration-500">
+    <div class="panel rounded-3xl p-6 sm:p-8 max-w-xl w-full text-center border border-teal-400/30">
+      <div class="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-widest px-3 py-1 rounded-full bg-teal-400/15 text-teal-300 border border-teal-400/30 mb-4">
+        Inventathon 2.0 · IIT Guwahati · Deep Datta Chaudhury
+      </div>
+      <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight mb-3">
+        Water leaks are often invisible.<br>
+        <span class="text-teal-400">Their impact shouldn't be.</span>
+      </h1>
+      <p class="text-xs sm:text-sm opacity-80 leading-relaxed mb-6">
+        Explore an interactive, physics-informed digital twin demonstrating distributed flow and pressure monitoring across Nodes <strong>A–D</strong>, independent anomaly localization, transient filtering, and operator-verified recovery. All sensor values are generated by a simplified hydraulic simulation.
+      </p>
+      <div class="flex flex-wrap items-center justify-center gap-2.5">
+        <button id="btn-intro-live" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-teal-400 to-sky-400 text-slate-950 hover:brightness-110 transition">Start Live Demonstration</button>
+        <button id="btn-intro-tour" class="px-4 py-2.5 rounded-xl text-sm font-semibold subcard hover:border-teal-400/50 transition">Play Cinematic Intro</button>
+        <button id="btn-intro-skip" class="px-3 py-2.5 rounded-xl text-xs opacity-70 hover:opacity-100 transition">Skip Introduction</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GUIDED JUDGE DEMONSTRATION BAR -->
+  <div id="judge-bar" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-40 panel rounded-2xl px-4 py-2.5 w-[calc(100vw-24px)] max-w-2xl border border-teal-400/40">
+    <div class="flex items-center justify-between gap-2 mb-1">
+      <div class="flex items-center gap-2">
+        <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-teal-400/20 text-teal-400" id="judge-chapter-time">0:00–0:25</span>
+        <span class="text-xs font-bold" id="judge-chapter-title">Hidden Water Leakage Problem</span>
+      </div>
+      <div class="flex items-center gap-1">
+        <button id="btn-judge-voice" class="chip px-2 py-1 rounded-lg border border-transparent text-[10px] font-medium" title="Toggle spoken narration (muted by default)">Voice Off</button>
+        <button id="btn-judge-prev" class="chip px-2 py-1 rounded-lg border border-transparent text-[10px] font-semibold">Prev</button>
+        <button id="btn-judge-play" class="chip active px-2 py-1 rounded-lg border border-transparent text-[10px] font-semibold">Pause</button>
+        <button id="btn-judge-next" class="chip px-2 py-1 rounded-lg border border-transparent text-[10px] font-semibold">Next</button>
+        <button id="btn-judge-exit" class="chip px-2 py-1 rounded-lg border border-transparent text-[10px] text-rose-400 font-semibold">Exit</button>
+      </div>
+    </div>
+    <p id="judge-subtitle" class="text-xs opacity-90 leading-snug mb-1.5"></p>
+    <div class="w-full h-1 rounded-full bg-slate-500/25 overflow-hidden">
+      <div id="judge-progress" class="h-full bg-gradient-to-r from-teal-400 to-sky-400 transition-all duration-300" style="width:0%"></div>
+    </div>
+  </div>
+
+  <!-- LEFT CONTROLS: Mode A Layers OR Mode B Camera & Hardware Controls -->
+  <aside id="left-rail" class="hidden sm:flex fixed left-2.5 top-20 z-30 flex-col gap-2 w-48 pointer-events-none">
+    <!-- Mode B Camera Presets -->
+    <div id="twin-controls" class="panel rounded-2xl p-2 pointer-events-auto flex flex-col gap-1">
+      <div class="text-[9px] font-bold uppercase tracking-widest opacity-60 px-1.5 pt-0.5">Camera Presets</div>
+      <button data-cam="complete" class="cam-btn chip active text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Complete System</button>
+      <button data-cam="front" class="cam-btn chip text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Front Elevation</button>
+      <button data-cam="top" class="cam-btn chip text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Top Engineering</button>
+      <button data-cam="cross" class="cam-btn chip text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Cross-Section</button>
+      <button data-cam="sensor" class="cam-btn chip text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Sensor Inspection</button>
+      <button data-cam="leak" class="cam-btn chip text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Leak Close-Up</button>
+      <button data-cam="pump" class="cam-btn chip text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Pump Inspection</button>
+      <div class="h-px bg-slate-500/20 my-1"></div>
+      <button id="btn-explode" class="chip text-left px-2 py-1.5 rounded-lg border border-transparent text-[11px] font-semibold">Explode Hardware</button>
+      <button id="btn-cutaway" class="chip active text-left px-2 py-1.5 rounded-lg border border-transparent text-[11px] font-semibold">Cutaway Pipe</button>
+      <button id="btn-heatmap" class="chip active text-left px-2 py-1.5 rounded-lg border border-transparent text-[11px] font-semibold">Pressure Heatmap</button>
+    </div>
+
+    <!-- Mode A City Layer Toggles -->
+    <div id="city-controls" class="hidden panel rounded-2xl p-2 pointer-events-auto flex flex-col gap-1">
+      <div class="text-[9px] font-bold uppercase tracking-widest opacity-60 px-1.5 pt-0.5">Infrastructure Layers</div>
+      <button data-layer="xray" class="layer-btn chip active text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Underground X-Ray</button>
+      <button data-layer="road" class="layer-btn chip active text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Road Transparency</button>
+      <button data-layer="soil" class="layer-btn chip active text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Soil Cross-Section</button>
+      <button data-layer="pipes" class="layer-btn chip active text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Pipeline Network</button>
+      <button data-layer="flow" class="layer-btn chip active text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Water Flow</button>
+      <button data-layer="sensors" class="layer-btn chip active text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Sensor Nodes</button>
+      <button data-layer="alerts" class="layer-btn chip active text-left px-2 py-1 rounded-lg border border-transparent text-[11px] font-medium">Leak &amp; Maint. Zone</button>
+    </div>
+
+    <!-- Engineering Legend -->
+    <div class="panel rounded-2xl p-2.5 pointer-events-auto text-[10px] space-y-1">
+      <div class="text-[9px] font-bold uppercase tracking-widest opacity-60 mb-1">Engineering Legend</div>
+      <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span><span>Flow particles (v ∝ Q/A)</span></div>
+      <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-gradient-to-r from-teal-400 via-sky-400 to-indigo-500"></span><span>Pressure heatmap (bar)</span></div>
+      <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span><span>Transient pressure wave</span></div>
+      <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span><span>Suspected leak bracket</span></div>
+      <div class="flex items-center gap-1.5"><span class="w-2.5 h-1 rounded-full bg-violet-400"></span><span>Telemetry packets</span></div>
+      <p class="text-[9px] opacity-60 pt-1 leading-tight">Visual speed is scaled for clarity—see telemetry for physical velocity (m/s).</p>
+    </div>
+  </aside>
+
+  <!-- RIGHT COMPACT TELEMETRY & EXPLAINABILITY PANEL (Modes A & B) -->
+  <aside id="right-rail" class="fixed top-20 right-2.5 bottom-20 w-[calc(100vw-20px)] max-w-[332px] z-30 flex flex-col gap-2 pointer-events-none transition-opacity duration-200">
+    <div class="panel rounded-2xl p-3 pointer-events-auto flex flex-col gap-2.5 overflow-y-auto thin-scroll max-h-full">
+      <!-- Right Panel Tabs -->
+      <div class="grid grid-cols-3 gap-1 p-0.5 rounded-xl subcard text-[11px] font-semibold">
+        <button data-rtab="engine" class="rtab cmd-tab active py-1 rounded-lg border border-transparent">Intelligence</button>
+        <button data-rtab="hardware" class="rtab cmd-tab py-1 rounded-lg border border-transparent">Hardware</button>
+        <button data-rtab="lifecycle" class="rtab cmd-tab py-1 rounded-lg border border-transparent">Lifecycle</button>
+      </div>
+
+      <!-- RTAB 1: Explainable Leak Intelligence -->
+      <div id="rview-engine" class="flex flex-col gap-2.5">
+        <div id="eng-status-card" class="rounded-xl p-2.5 border border-teal-400/35 bg-teal-500/10 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[9px] uppercase tracking-wider font-semibold opacity-75">Leak Intelligence Engine</div>
+            <div class="text-sm font-bold flex items-center gap-1.5 mt-0.5">
+              <span id="eng-dot" class="w-2 h-2 rounded-full bg-teal-400 pulse-dot"></span>
+              <span id="eng-status">Normal</span>
+            </div>
+          </div>
+          <div class="text-right">
+            <div class="text-[9px] uppercase opacity-70">Suspected</div>
+            <div class="text-xs font-bold" id="eng-seg">None</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1.5 text-center">
+          <div class="subcard rounded-xl p-2">
+            <div class="text-[9px] opacity-65 uppercase">Inlet Flow</div>
+            <div class="text-sm font-bold tabular-nums" id="kpi-inflow">20.0</div>
+            <div class="text-[9px] opacity-65">L/min</div>
+          </div>
+          <div class="subcard rounded-xl p-2">
+            <div class="text-[9px] opacity-65 uppercase">Inlet P</div>
+            <div class="text-sm font-bold tabular-nums" id="kpi-inpress">3.30</div>
+            <div class="text-[9px] opacity-65">bar</div>
+          </div>
+          <div class="subcard rounded-xl p-2">
+            <div class="text-[9px] opacity-65 uppercase">Est. Loss</div>
+            <div class="text-sm font-bold tabular-nums text-rose-400" id="kpi-loss">0.0</div>
+            <div class="text-[9px] opacity-65">L/min</div>
+          </div>
+        </div>
+
+        <div class="subcard rounded-xl p-2.5">
+          <div class="flex items-center justify-between text-[10px] mb-1">
+            <span class="font-semibold">Heuristic Anomaly Score</span>
+            <span class="font-bold tabular-nums" id="kpi-score">0 / 100</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-slate-500/25 overflow-hidden">
+            <div id="score-bar" class="h-full bg-teal-400 transition-all duration-200" style="width:0%"></div>
+          </div>
+          <p class="text-[9px] opacity-60 mt-1">Uncalibrated rule-based score (not ML/statistical probability).</p>
+        </div>
+
+        <div class="subcard rounded-xl p-2.5">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400 mb-1">Decision Evidence</div>
+          <ul id="eng-evidence" class="text-[11px] space-y-1 opacity-90 leading-snug list-disc pl-3.5"></ul>
+        </div>
+
+        <div class="subcard rounded-xl p-2.5">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-teal-400 mb-1">Recommended Operator Action</div>
+          <p id="eng-action" class="text-[11px] opacity-90 leading-snug"></p>
+        </div>
+
+        <div id="node-mini-grid" class="grid grid-cols-2 gap-1.5"></div>
+      </div>
+
+      <!-- RTAB 2: Hardware Assembly Inspector -->
+      <div id="rview-hardware" class="hidden flex-col gap-2">
+        <p class="text-[11px] opacity-75 leading-snug">Proposed ESP32 modular retrofit stack. Toggle <strong>Explode Hardware</strong> and select any component below.</p>
+        <div id="hw-list" class="space-y-1 max-h-40 overflow-y-auto thin-scroll pr-0.5"></div>
+        <div id="hw-detail" class="subcard rounded-xl p-2.5 space-y-1.5 text-[11px]"></div>
+      </div>
+
+      <!-- RTAB 3: Incident Lifecycle & Repair -->
+      <div id="rview-lifecycle" class="hidden flex-col gap-2">
+        <div class="subcard rounded-xl p-2.5">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-teal-400">Active Stage</span>
+            <span id="lc-stage-num" class="text-[10px] font-bold">Stage 1 / 11</span>
+          </div>
+          <div id="lc-stage-name" class="text-xs font-bold mb-1">Healthy operation</div>
+          <p class="text-[10px] opacity-70">Manual operator authorization required before isolation or repair—no automatic physical valve actuation is claimed.</p>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btn-isolate" class="px-2 py-2 rounded-xl text-[11px] font-semibold subcard hover:border-amber-400/60 transition">1. Isolate Segment</button>
+          <button id="btn-repair" class="px-2 py-2 rounded-xl text-[11px] font-semibold bg-teal-500/20 border border-teal-400/45 hover:bg-teal-500/30 transition">2. Simulate Repair</button>
+        </div>
+        <div id="lc-steps" class="space-y-1 text-[10px]"></div>
+        <div class="subcard rounded-xl p-2.5">
+          <div class="text-[10px] font-bold uppercase tracking-wider opacity-70 mb-1">Incident Timeline</div>
+          <div id="lc-timeline" class="space-y-1 text-[10px] max-h-32 overflow-y-auto thin-scroll"></div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MODE C: FULL INDUSTRIAL COMMAND CENTRE OVERLAY -->
+  <section id="command-overlay" class="hidden fixed inset-0 z-30 pt-16 pb-16 px-3 sm:px-5 overflow-y-auto thin-scroll bg-[var(--bg-app)]">
+    <div class="max-w-7xl mx-auto space-y-4">
+      <!-- Command Centre Sub-tabs -->
+      <div class="panel rounded-2xl p-1.5 flex flex-wrap items-center gap-1">
+        <button data-ctab="dashboard" class="cmd-tab active px-3 py-1.5 rounded-xl border border-transparent text-xs font-semibold">Telemetry &amp; Charts</button>
+        <button data-ctab="faultlab" class="cmd-tab px-3 py-1.5 rounded-xl border border-transparent text-xs font-semibold">Fault Lab &amp; Blind Test</button>
+        <button data-ctab="impact" class="cmd-tab px-3 py-1.5 rounded-xl border border-transparent text-xs font-semibold">Water Impact Calculator</button>
+        <button data-ctab="validation" class="cmd-tab px-3 py-1.5 rounded-xl border border-transparent text-xs font-semibold">Validation Lab</button>
+        <button data-ctab="scale" class="cmd-tab px-3 py-1.5 rounded-xl border border-transparent text-xs font-semibold">Scalability &amp; BOM</button>
+        <button data-ctab="qa" class="cmd-tab px-3 py-1.5 rounded-xl border border-transparent text-xs font-semibold">Judge Q&amp;A &amp; Maturity</button>
+      </div>
+
+      <!-- CTAB 1: Telemetry & Charts -->
+      <div id="cview-dashboard" class="space-y-4">
+        <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+          <div class="panel rounded-2xl p-3"><div class="text-[10px] opacity-65 uppercase">System Health</div><div class="text-sm font-bold mt-1" id="cc-health">Normal</div></div>
+          <div class="panel rounded-2xl p-3"><div class="text-[10px] opacity-65 uppercase">Inlet / Outlet Flow</div><div class="text-sm font-bold mt-1 tabular-nums" id="cc-flow">20.0 / 20.0 L/m</div></div>
+          <div class="panel rounded-2xl p-3"><div class="text-[10px] opacity-65 uppercase">Est. Water Loss</div><div class="text-sm font-bold mt-1 tabular-nums text-rose-400" id="cc-loss">0.00 L/min</div></div>
+          <div class="panel rounded-2xl p-3"><div class="text-[10px] opacity-65 uppercase">Suspected Segment</div><div class="text-sm font-bold mt-1" id="cc-seg">None</div></div>
+          <div class="panel rounded-2xl p-3"><div class="text-[10px] opacity-65 uppercase">Connectivity / Age</div><div class="text-sm font-bold mt-1 tabular-nums" id="cc-conn">4/4 · 0.0s</div></div>
+          <div class="panel rounded-2xl p-3"><div class="text-[10px] opacity-65 uppercase">Maint. Priority*</div><div class="text-sm font-bold mt-1 tabular-nums text-amber-400" id="cc-priority">0 / 100</div></div>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <div class="panel rounded-2xl p-4">
+            <h3 class="text-xs font-bold mb-2">Flow vs Time (L/min) — Nodes A &amp; D</h3>
+            <div class="relative h-56"><canvas id="chart-flow-time"></canvas></div>
+          </div>
+          <div class="panel rounded-2xl p-4">
+            <h3 class="text-xs font-bold mb-2">Pressure vs Time (bar) — Nodes A &amp; D</h3>
+            <div class="relative h-56"><canvas id="chart-press-time"></canvas></div>
+          </div>
+          <div class="panel rounded-2xl p-4">
+            <h3 class="text-xs font-bold mb-2">Spatial Profile Across Nodes A–D (Flow L/min &amp; Pressure bar)</h3>
+            <div class="relative h-52"><canvas id="chart-spatial"></canvas></div>
+          </div>
+          <div class="panel rounded-2xl p-4">
+            <h3 class="text-xs font-bold mb-2">Anomaly Score (0–100) vs Threshold &amp; Unexplained Loss (L/min)</h3>
+            <div class="relative h-52"><canvas id="chart-score"></canvas></div>
+          </div>
+        </div>
+        <div class="panel rounded-2xl p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h3 class="text-xs font-bold">Experimental Trend Monitoring &amp; Incident History</h3>
+            <span class="text-[10px] opacity-65">Does NOT predict exact pipe failure dates</span>
+          </div>
+          <div id="cc-incidents" class="text-xs space-y-1.5 max-h-40 overflow-y-auto thin-scroll"></div>
+        </div>
+      </div>
+
+      <!-- CTAB 2: Fault Injection Lab & Blind Test -->
+      <div id="cview-faultlab" class="hidden grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="panel rounded-2xl p-4 lg:col-span-2 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold">Interactive Fault Injection Laboratory</h2>
+              <p class="text-xs opacity-75">Inject hidden faults below—the Leak Intelligence Engine infers them purely from noisy sensor data.</p>
+            </div>
+            <button id="btn-blind-test" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-violet-500/25 border border-violet-400/50 hover:bg-violet-500/35 transition">Run Blind Test</button>
+          </div>
+          <div id="blind-result" class="hidden rounded-xl p-3 border border-violet-400/45 bg-violet-500/10 text-xs"></div>
+          <div class="flex flex-wrap gap-1.5" id="lab-scenarios"></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-500/20 text-xs">
+            <label class="space-y-1 block"><div class="flex justify-between"><span>Leak Opening Size</span><span id="val-mm" class="font-bold tabular-nums">4.5 mm</span></div><input id="sl-mm" type="range" min="1.5" max="8.0" step="0.1" value="4.5" class="w-full"></label>
+            <label class="space-y-1 block"><div class="flex justify-between"><span>Supply Pressure</span><span id="val-pbar" class="font-bold tabular-nums">3.30 bar</span></div><input id="sl-pbar" type="range" min="1.8" max="5.0" step="0.1" value="3.3" class="w-full"></label>
+            <label class="space-y-1 block"><div class="flex justify-between"><span>Authorized Demand (B–C)</span><span id="val-dem" class="font-bold tabular-nums">0.0 L/min</span></div><input id="sl-dem" type="range" min="0" max="10" step="0.5" value="0" class="w-full"></label>
+            <label class="space-y-1 block"><div class="flex justify-between"><span>Sensor Flow Noise</span><span id="val-noise" class="font-bold tabular-nums">1.2%</span></div><input id="sl-noise" type="range" min="0.2" max="4.0" step="0.1" value="1.2" class="w-full"></label>
+            <label class="space-y-1 block"><div class="flex justify-between"><span>Detection Threshold</span><span id="val-thresh" class="font-bold tabular-nums">1.25 L/min</span></div><input id="sl-thresh" type="range" min="0.6" max="4.0" step="0.05" value="1.25" class="w-full"></label>
+            <label class="space-y-1 block"><div class="flex justify-between"><span>Persistence Window</span><span id="val-persist" class="font-bold tabular-nums">3.0 s</span></div><input id="sl-persist" type="range" min="1.0" max="8.0" step="0.5" value="3.0" class="w-full"></label>
+            <label class="space-y-1 block"><div class="flex justify-between"><span>Simulation Speed</span><span id="val-speed" class="font-bold tabular-nums">1.0×</span></div><input id="sl-speed" type="range" min="0.5" max="3.0" step="0.25" value="1.0" class="w-full"></label>
+          </div>
+        </div>
+        <div class="panel rounded-2xl p-4 space-y-3 text-xs">
+          <h3 class="text-sm font-bold">Model Assumptions (Simplified 1D)</h3>
+          <ul class="space-y-1.5 opacity-85">
+            <li><strong>Pipe diameter:</strong> 50 mm (internal)</li>
+            <li><strong>Segment length:</strong> 12 m each (A–B, B–C, C–D)</li>
+            <li><strong>Orifice Cd:</strong> 0.62 · ρ = 998.2 kg/m³</li>
+            <li><strong>Friction:</strong> Swamee–Jain / Darcy–Weisbach</li>
+            <li><strong>Baseline:</strong> 20.0 L/min, 3.30 bar inlet</li>
+            <li><strong>Telemetry rate:</strong> 2 Hz simulated</li>
+          </ul>
+          <p class="text-[10px] opacity-65 pt-2 border-t border-slate-500/20">Simplified hydraulic simulation—not a validated CFD solver. Used to stress-test detection logic cleanly without fabricating field numbers.</p>
+        </div>
+      </div>
+
+      <!-- CTAB 3: Water Conservation Impact Calculator -->
+      <div id="cview-impact" class="hidden grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="panel rounded-2xl p-5 space-y-4">
+          <div>
+            <h2 class="text-sm font-bold">Water Conservation &amp; Economic Impact</h2>
+            <p class="text-xs opacity-75">Illustrative projection if the current simulated leak remains unresolved. Never presented as measured savings.</p>
+          </div>
+          <label class="block text-xs space-y-1">
+            <div class="flex justify-between"><span>Editable Local Water Tariff (INR / kL)</span><span id="imp-tariff-lbl" class="font-bold">₹45 / 1,000 L</span></div>
+            <input id="imp-tariff" type="range" min="10" max="150" step="5" value="45" class="w-full">
+          </label>
+          <div class="grid grid-cols-2 gap-2.5 text-sm">
+            <div class="subcard rounded-xl p-3"><div class="text-[10px] opacity-65 uppercase">Loss / Hour</div><div class="font-bold tabular-nums mt-0.5" id="imp-hr">0 L</div></div>
+            <div class="subcard rounded-xl p-3"><div class="text-[10px] opacity-65 uppercase">Loss / Day</div><div class="font-bold tabular-nums mt-0.5" id="imp-day">0 L</div></div>
+            <div class="subcard rounded-xl p-3"><div class="text-[10px] opacity-65 uppercase">Annualized Loss</div><div class="font-bold tabular-nums mt-0.5 text-rose-400" id="imp-yr">0 L</div></div>
+            <div class="subcard rounded-xl p-3"><div class="text-[10px] opacity-65 uppercase">Est. Annual Cost</div><div class="font-bold tabular-nums mt-0.5 text-amber-400" id="imp-cost">₹0</div></div>
+          </div>
+          <div class="subcard rounded-xl p-3 text-xs">
+            <strong>Overhead Tank Equivalent (1,000 L each):</strong> <span id="imp-tanks" class="font-bold text-teal-400">0.0 tanks/day</span>
+          </div>
+        </div>
+        <div class="panel rounded-2xl p-5 flex flex-col items-center justify-center gap-3">
+          <div class="text-xs font-bold">Animated Cumulative Simulated Loss Tank (1,000 L scale)</div>
+          <div class="relative w-36 h-48 rounded-2xl border-2 border-slate-400/40 bg-slate-950/50 overflow-hidden flex items-end">
+            <div id="imp-tank-fill" class="w-full bg-gradient-to-t from-sky-600 to-cyan-300 transition-all duration-300" style="height:2%"></div>
+            <div class="absolute inset-0 flex items-center justify-center text-sm font-bold drop-shadow tabular-nums" id="imp-cum-lbl">0.0 L</div>
+          </div>
+          <p class="text-[10px] opacity-65 text-center max-w-xs">Integrates instantaneous simulated leak rate over simulation elapsed time.</p>
+        </div>
+      </div>
+
+      <!-- CTAB 4: Validation Lab -->
+      <div id="cview-validation" class="hidden space-y-4">
+        <div class="panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-sm font-bold">Reproducible Seeded Validation Laboratory</h2>
+            <p class="text-xs opacity-75">Runs 24 deterministic simulation benchmarks in-browser (simulation benchmarks only—not physical field trials).</p>
+          </div>
+          <button id="btn-run-val" class="px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-teal-400 to-sky-400 text-slate-950 hover:brightness-110 transition">Run 24-Case Benchmark</button>
+        </div>
+        <div id="val-metrics" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2"></div>
+        <div class="panel rounded-2xl p-4 overflow-x-auto">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-slate-500/25 opacity-70">
+                <th class="py-2 pr-3">Scenario</th><th class="py-2 pr-3">Expected</th><th class="py-2 pr-3">Predicted</th><th class="py-2 pr-3">True L/m</th><th class="py-2 pr-3">Est L/m</th><th class="py-2 pr-3">Latency</th><th class="py-2">Pass</th>
+              </tr>
+            </thead>
+            <tbody id="val-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- CTAB 5: Scalability & Indicative BOM -->
+      <div id="cview-scale" class="hidden grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="panel rounded-2xl p-4 space-y-3 text-xs">
+          <h2 class="text-sm font-bold">Scalability &amp; Real-World Comparison</h2>
+          <p class="opacity-80">Beyond a linear 4-node stretch, branching campus or municipal networks group zones with District Metered Area (DMA) boundaries and subtract metered branch demand from each mass-balance junction.</p>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-[11px]">
+              <thead><tr class="border-b border-slate-500/25 opacity-70"><th class="py-1.5 pr-2">Approach</th><th class="py-1.5 pr-2">Localization</th><th class="py-1.5 pr-2">Cost / Complexity</th><th class="py-1.5">Limitation</th></tr></thead>
+              <tbody class="opacity-90">
+                <tr class="border-b border-slate-500/15"><td class="py-1.5 pr-2 font-semibold">Manual inspection</td><td class="py-1.5 pr-2">Reactive</td><td class="py-1.5 pr-2">Low upfront</td><td class="py-1.5">Slow; misses hidden leaks</td></tr>
+                <tr class="border-b border-slate-500/15"><td class="py-1.5 pr-2 font-semibold">Single-point meter</td><td class="py-1.5 pr-2">Whole site</td><td class="py-1.5 pr-2">Low</td><td class="py-1.5">Cannot isolate segment</td></tr>
+                <tr class="border-b border-slate-500/15"><td class="py-1.5 pr-2 font-semibold">Acoustic sensors</td><td class="py-1.5 pr-2">High precision</td><td class="py-1.5 pr-2">Higher</td><td class="py-1.5">Noise-sensitive on PVC/plastic</td></tr>
+                <tr><td class="py-1.5 pr-2 font-semibold text-teal-400">AquaNova (proposed)</td><td class="py-1.5 pr-2">Segment-level</td><td class="py-1.5 pr-2">Moderate / modular</td><td class="py-1.5">Requires physical calibration</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="text-[10px] opacity-65">No claim of being the first or universally superior system—intended as a practical, modular middle ground for campuses and societies.</p>
+        </div>
+        <div class="panel rounded-2xl p-4 space-y-3 text-xs">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold">Indicative Deployment Cost Estimator (INR)*</h2>
+            <label class="flex items-center gap-1.5">Nodes: <input id="bom-nodes" type="number" min="4" max="64" value="4" class="w-14 px-2 py-0.5 rounded-lg subcard text-center font-bold"></label>
+          </div>
+          <div id="bom-rows" class="space-y-1.5"></div>
+          <div class="pt-2 border-t border-slate-500/25 flex justify-between text-sm font-bold">
+            <span>Indicative Total (excl. civil work)</span>
+            <span id="bom-total" class="text-teal-400 tabular-nums">₹0</span>
+          </div>
+          <p class="text-[10px] opacity-65">*Unverified rough prototype component estimates in INR for planning discussion only.</p>
+        </div>
+      </div>
+
+      <!-- CTAB 6: Judge Q&A & Prototype Maturity -->
+      <div id="cview-qa" class="hidden grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+        <div class="panel rounded-2xl p-4 space-y-2.5">
+          <h2 class="text-sm font-bold">Prototype Maturity &amp; Honesty Matrix</h2>
+          <div class="space-y-1.5">
+            <div class="subcard rounded-xl p-2.5"><strong class="text-teal-400">Working Now:</strong> Modular hydraulic simulator, independent mass-balance &amp; pressure-residual detection engine, 3D digital twin, 2D fallback, Blind Test, Validation Lab, Command Centre.</div>
+            <div class="subcard rounded-xl p-2.5"><strong class="text-sky-400">Proposed Hardware:</strong> ESP32 nodes, inline turbine/ultrasonic flow meters, brass pressure transducers, IP65 enclosures, wireless telemetry gateway.</div>
+            <div class="subcard rounded-xl p-2.5"><strong class="text-amber-400">Simulated Results Only:</strong> Benchmark accuracy, detection latency, leak flow error, and INR water loss projections.</div>
+            <div class="subcard rounded-xl p-2.5"><strong class="text-rose-400">Requires Physical Validation:</strong> Real sensor calibration, pipe coupling losses, waterproofing certification, battery life, RF range, and field trial false-alarm rates.</div>
+          </div>
+        </div>
+        <div class="panel rounded-2xl p-4 space-y-2 max-h-[420px] overflow-y-auto thin-scroll" id="qa-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BOTTOM QUICK SCENARIO BAR (Modes A & B) -->
+  <nav id="bottom-bar" class="fixed bottom-2.5 left-1/2 -translate-x-1/2 z-30 panel rounded-2xl p-1 flex items-center gap-1 max-w-[calc(100vw-20px)] overflow-x-auto thin-scroll">
+    <button data-quick="normal" class="quick-btn chip active px-2.5 py-1.5 rounded-xl border border-transparent text-xs font-semibold whitespace-nowrap">Normal</button>
+    <button data-quick="leakAB" class="quick-btn chip px-2.5 py-1.5 rounded-xl border border-transparent text-xs font-semibold whitespace-nowrap">Leak A–B</button>
+    <button data-quick="leakBC" class="quick-btn chip px-2.5 py-1.5 rounded-xl border border-transparent text-xs font-semibold whitespace-nowrap">Leak B–C</button>
+    <button data-quick="leakCD" class="quick-btn chip px-2.5 py-1.5 rounded-xl border border-transparent text-xs font-semibold whitespace-nowrap">Leak C–D</button>
+    <button data-quick="transient" class="quick-btn chip px-2.5 py-1.5 rounded-xl border border-transparent text-xs font-semibold whitespace-nowrap">Transient</button>
+    <button data-quick="demand" class="quick-btn chip px-2.5 py-1.5 rounded-xl border border-transparent text-xs font-semibold whitespace-nowrap">Demand</button>
+    <button data-quick="sensor" class="quick-btn chip px-2.5 py-1.5 rounded-xl border border-transparent text-xs font-semibold whitespace-nowrap">Sensor Fault</button>
+  </nav>
+
+  <!-- EMBEDDED MODULAR ENGINES -->
+  <script>
+/**
+ * AquaNova — Simplified Hydraulic Simulation Engine (SI units internally)
+ *
+ * NOTE: This is a simplified 1D steady/quasi-steady hydraulic model for educational
+ * and demonstration purposes—NOT a validated computational fluid dynamics (CFD) solver.
+ *
+ * Core relationships:
+ *  - Pipe cross-sectional area: A = pi * D^2 / 4
+ *  - Mean velocity:             v = Q / A
+ *  - Darcy-Weisbach head loss:  h_f = f * (L / D) * (v^2 / (2 * g))
+ *  - Orifice discharge (leak):  Q_leak = Cd * A_leak * sqrt(2 * max(dP, 0) / rho)
+ *  - Mass balance per segment:  Q_loss = Q_up - Q_down - Q_auth_demand
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.AquaNovaHydraulics = factory();
+  }
+})(typeof self !== 'undefined' ? self : this, function () {
+  const G = 9.80665; // m/s^2
+  const SEGMENTS = ['A-B', 'B-C', 'C-D'];
+  const NODES = ['A', 'B', 'C', 'D'];
+
+  const DEFAULT_CONFIG = {
+    pipeDiameterM: 0.05,        // 50 mm internal diameter
+    segmentLengthM: 12.0,       // 12 m per monitored segment
+    waterDensity: 998.2,        // kg/m^3 at ~20 deg C
+    roughnessM: 0.000015,       // smooth PVC/acrylic roughness (m)
+    frictionFactor: 0.022,      // nominal Darcy-Weisbach f (adjusted weakly by Re)
+    dischargeCoeff: 0.62,       // orifice Cd
+    supplyPressureBar: 3.30,    // ~3.3 bar inlet baseline (matches AquaNova PDF)
+    baseDemandLpm: 20.0,        // ~20.0 L/min baseline outlet flow (matches AquaNova PDF)
+    sensorNoiseFlowPct: 1.2,    // % 1-sigma noise on flow sensors
+    sensorNoisePressPct: 0.8,   // % 1-sigma noise on pressure transducers
+    samplingHz: 2.0,            // simulated telemetry sampling rate
+    localCostInrPerKL: 45,      // editable illustrative municipal/campus tariff (INR per 1000 L)
+    tankCapacityL: 1000         // overhead tank equivalent for impact analogies
+  };
+
+  function lpmToM3s(lpm) { return lpm / 60000; }
+  function m3sToLpm(m3s) { return m3s * 60000; }
+  function barToPa(bar) { return bar * 100000; }
+  function paToBar(pa) { return pa / 100000; }
+
+  // Deterministic seeded PRNG (Mulberry32) for reproducible validation benchmarks
+  function createRng(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function gaussianNoise(rng) {
+    const u1 = Math.max(1e-7, rng());
+    const u2 = rng();
+    return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+  }
+
+  function pipeAreaM2(diameterM) {
+    return (Math.PI * diameterM * diameterM) / 4.0;
+  }
+
+  function frictionHeadLossM(flowM3s, cfg) {
+    const A = pipeAreaM2(cfg.pipeDiameterM);
+    const v = flowM3s / A;
+    // Slight Reynolds-inspired adjustment around nominal f
+    const kinVisc = 1.004e-6;
+    const Re = Math.max(500, Math.abs(v) * cfg.pipeDiameterM / kinVisc);
+    let f = cfg.frictionFactor;
+    if (Re < 2300) {
+      f = 64 / Re;
+    } else {
+      // Swamee-Jain approximation for turbulent pipe flow
+      const relRough = cfg.roughnessM / cfg.pipeDiameterM;
+      const denom = Math.log10(relRough / 3.7 + 5.74 / Math.pow(Re, 0.9));
+      f = 0.25 / (denom * denom);
+    }
+    const hf = f * (cfg.segmentLengthM / cfg.pipeDiameterM) * (v * v) / (2 * G);
+    return { hf, v, Re, f };
+  }
+
+  function orificeLeakM3s(orificeMm, pressurePa, cfg) {
+    if (orificeMm <= 0 || pressurePa <= 0) return 0;
+    const dM = orificeMm / 1000;
+    const aLeak = (Math.PI * dM * dM) / 4;
+    return cfg.dischargeCoeff * aLeak * Math.sqrt(Math.max(0, (2 * pressurePa) / cfg.waterDensity));
+  }
+
+  class HydraulicSimulator {
+    constructor(config = {}, seed = 42) {
+      this.config = { ...DEFAULT_CONFIG, ...config };
+      this.rng = createRng(seed);
+      this.timeS = 0;
+      this.cumulativeLossL = 0;
+      this.resetFaults();
+      this.delayBuffer = [];
+    }
+
+    reset(seed = 42) {
+      this.rng = createRng(seed);
+      this.timeS = 0;
+      this.cumulativeLossL = 0;
+      this.delayBuffer = [];
+      this.resetFaults();
+    }
+
+    resetFaults() {
+      this.faultState = {
+        leaks: { 'A-B': 0, 'B-C': 0, 'C-D': 0 }, // orifice diameter in mm
+        authDemand: { 'A-B': 0, 'B-C': 0, 'C-D': 0 }, // legitimate L/min consumer take-off
+        isolated: { 'A-B': false, 'B-C': false, 'C-D': false },
+        pumpRippleAmpBar: 0,
+        valveClosurePulseBar: 0,
+        valvePulseRemainingS: 0,
+        transientType: null, // 'valve' | 'pump' | null
+        sensorFaultNode: null, // 'A' | 'B' | 'C' | 'D' | null
+        sensorFaultMode: null, // 'stuck' | 'dropout' | 'drift' | null
+        sensorDriftRate: 0,
+        sensorDriftAccum: 0,
+        commLossNode: null,
+        telemetryDelayS: 0
+      };
+      this._lastNodeReadings = null;
+    }
+
+    setConfig(partial) {
+      this.config = { ...this.config, ...partial };
+    }
+
+    injectLeak(segment, orificeMm) {
+      if (SEGMENTS.includes(segment)) {
+        this.faultState.leaks[segment] = Math.max(0, orificeMm);
+      }
+    }
+
+    injectMultiLeak(orificeMap) {
+      SEGMENTS.forEach(seg => {
+        if (typeof orificeMap[seg] === 'number') {
+          this.faultState.leaks[seg] = Math.max(0, orificeMap[seg]);
+        }
+      });
+    }
+
+    setAuthorizedDemand(segment, demandLpm) {
+      if (SEGMENTS.includes(segment)) {
+        this.faultState.authDemand[segment] = Math.max(0, demandLpm);
+      }
+    }
+
+    triggerValveTransient(durationS = 3.5, peakBar = 0.42) {
+      this.faultState.transientType = 'valve';
+      this.faultState.valveClosurePulseBar = peakBar;
+      this.faultState.valvePulseRemainingS = durationS;
+    }
+
+    setPumpFluctuation(ampBar) {
+      this.faultState.pumpRippleAmpBar = Math.max(0, ampBar);
+    }
+
+    injectSensorFault(nodeId, mode) {
+      this.faultState.sensorFaultNode = NODES.includes(nodeId) ? nodeId : null;
+      this.faultState.sensorFaultMode = mode || null;
+      this.faultState.sensorDriftAccum = 0;
+      this.faultState.sensorDriftRate = mode === 'drift' ? 0.08 : 0; // L/min per second
+    }
+
+    setCommLoss(nodeId) {
+      this.faultState.commLossNode = NODES.includes(nodeId) ? nodeId : null;
+    }
+
+    setTelemetryDelay(delayS) {
+      this.faultState.telemetryDelayS = Math.max(0, delayS);
+    }
+
+    isolateSegment(segment, isIsolated) {
+      if (SEGMENTS.includes(segment)) {
+        this.faultState.isolated[segment] = Boolean(isIsolated);
+      }
+    }
+
+    repairSegment(segment) {
+      if (SEGMENTS.includes(segment)) {
+        this.faultState.leaks[segment] = 0;
+        this.faultState.isolated[segment] = false;
+      }
+    }
+
+    getGroundTruth() {
+      const activeLeaks = SEGMENTS.filter(s => this.faultState.leaks[s] > 0.05 && !this.faultState.isolated[s]);
+      return {
+        activeLeaks,
+        leaksMm: { ...this.faultState.leaks },
+        authDemandLpm: { ...this.faultState.authDemand },
+        isolated: { ...this.faultState.isolated },
+        hasTransient: this.faultState.valvePulseRemainingS > 0 || this.faultState.pumpRippleAmpBar > 0.05,
+        sensorFaultNode: this.faultState.sensorFaultNode,
+        sensorFaultMode: this.faultState.sensorFaultMode,
+        commLossNode: this.faultState.commLossNode
+      };
+    }
+
+    /**
+     * Advance simulation by dt seconds and return:
+     *  - truth: physical node pressures, flows, velocities, segment leaks (NOT passed to detector!)
+     *  - telemetry: noisy/faulty sensor packets ONLY (what the Intelligence Engine actually receives)
+     */
+    step(dt = 0.5) {
+      this.timeS += dt;
+      const cfg = this.config;
+      const fs = this.faultState;
+
+      // Transient pressure disturbance at inlet
+      let transientBar = 0;
+      if (fs.valvePulseRemainingS > 0) {
+        fs.valvePulseRemainingS = Math.max(0, fs.valvePulseRemainingS - dt);
+        const phase = Math.sin((fs.valvePulseRemainingS / 3.5) * Math.PI);
+        transientBar += fs.valveClosurePulseBar * Math.max(0, phase) * Math.cos(this.timeS * 4.5);
+      }
+      if (fs.pumpRippleAmpBar > 0) {
+        transientBar += fs.pumpRippleAmpBar * Math.sin(this.timeS * 1.4);
+      }
+
+      const inletPBar = Math.max(0.5, cfg.supplyPressureBar + transientBar);
+      const anyIsolated = SEGMENTS.some(s => fs.isolated[s]);
+
+      // Base downstream demand (zero if line is manually isolated)
+      const outletDemandM3s = anyIsolated ? 0 : lpmToM3s(cfg.baseDemandLpm);
+
+      // Compute exact mass-conserving steady-state solve with 3 fixed-point iterations
+      // so orifice discharge Q_leak uses actual local segment pressure.
+      const segLeaksM3s = { 'A-B': 0, 'B-C': 0, 'C-D': 0 };
+      const segAuthM3s = {
+        'A-B': anyIsolated ? 0 : lpmToM3s(fs.authDemand['A-B']),
+        'B-C': anyIsolated ? 0 : lpmToM3s(fs.authDemand['B-C']),
+        'C-D': anyIsolated ? 0 : lpmToM3s(fs.authDemand['C-D'])
+      };
+
+      let nodePBar = [inletPBar, inletPBar, inletPBar, inletPBar];
+      let nodeFlowM3s = [outletDemandM3s, outletDemandM3s, outletDemandM3s, outletDemandM3s];
+      let segVel = [0, 0, 0];
+      let segLossBar = [0, 0, 0];
+
+      for (let iter = 0; iter < 4; iter++) {
+        // Backward mass balance from D to A
+        let q = outletDemandM3s;
+        nodeFlowM3s[3] = q;
+
+        for (let i = 2; i >= 0; i--) {
+          const seg = SEGMENTS[i];
+          const midP = barToPa(Math.max(0.1, (nodePBar[i] + nodePBar[i + 1]) * 0.5));
+          const leakQ = fs.isolated[seg] ? 0 : orificeLeakM3s(fs.leaks[seg], midP, cfg);
+          segLeaksM3s[seg] = leakQ;
+          q += leakQ + segAuthM3s[seg];
+          nodeFlowM3s[i] = q;
+        }
+
+        // Forward Darcy-Weisbach head loss from A to D
+        nodePBar[0] = inletPBar;
+        for (let i = 0; i < 3; i++) {
+          const seg = SEGMENTS[i];
+          const flowMid = Math.max(0, nodeFlowM3s[i] - 0.5 * (segLeaksM3s[seg] + segAuthM3s[seg]));
+          const { hf, v } = frictionHeadLossM(flowMid, cfg);
+          const dPBar = paToBar(cfg.waterDensity * G * hf);
+          // Additional local minor loss across severe rupture opening (turbulence)
+          const leakRatio = flowMid > 1e-6 ? segLeaksM3s[seg] / Math.max(flowMid, 1e-5) : 0;
+          const minorLossBar = Math.min(0.65, leakRatio * 0.48);
+          segLossBar[i] = dPBar + minorLossBar;
+          segVel[i] = v;
+          nodePBar[i + 1] = fs.isolated[seg]
+            ? Math.max(0.05, nodePBar[i] * 0.1)
+            : Math.max(0.1, nodePBar[i] - segLossBar[i]);
+        }
+      }
+
+      // Accumulate true water lost during this step
+      const totalTrueLeakLpm = SEGMENTS.reduce((sum, s) => sum + m3sToLpm(segLeaksM3s[s]), 0);
+      this.cumulativeLossL += (totalTrueLeakLpm / 60) * dt;
+
+      // Update sensor drift accumulator
+      if (fs.sensorFaultMode === 'drift') {
+        fs.sensorDriftAccum += fs.sensorDriftRate * dt;
+      }
+
+      // Build clean physical truth snapshot
+      const truthNodes = NODES.map((id, idx) => ({
+        id,
+        flowLpm: m3sToLpm(nodeFlowM3s[idx]),
+        pressureBar: nodePBar[idx],
+        velocityMs: idx < 3 ? segVel[idx] : segVel[2]
+      }));
+
+      // Generate sensor telemetry with noise, faults, dropout, drift
+      const rawPackets = truthNodes.map((tn, idx) => {
+        const flowSigma = Math.max(0.05, tn.flowLpm * (cfg.sensorNoiseFlowPct / 100));
+        const pressSigma = Math.max(0.01, tn.pressureBar * (cfg.sensorNoisePressPct / 100));
+        let flow = Math.max(0, tn.flowLpm + gaussianNoise(this.rng) * flowSigma);
+        let pressure = Math.max(0, tn.pressureBar + gaussianNoise(this.rng) * pressSigma);
+        let connected = true;
+        let sensorStatus = 'NOMINAL';
+
+        if (fs.commLossNode === tn.id) {
+          connected = false;
+          sensorStatus = 'OFFLINE';
+          flow = null;
+          pressure = null;
+        } else if (fs.sensorFaultNode === tn.id) {
+          if (fs.sensorFaultMode === 'dropout') {
+            sensorStatus = 'DROPOUT';
+            flow = null;
+            pressure = null;
+          } else if (fs.sensorFaultMode === 'stuck' && this._lastNodeReadings) {
+            sensorStatus = 'STUCK';
+            flow = this._lastNodeReadings[idx].flowLpm;
+            pressure = this._lastNodeReadings[idx].pressureBar;
+          } else if (fs.sensorFaultMode === 'drift') {
+            sensorStatus = 'DRIFT';
+            flow = Math.max(0, flow - fs.sensorDriftAccum);
+            pressure = Math.max(0, pressure - fs.sensorDriftAccum * 0.04);
+          }
+        }
+
+        // Segment-level authorized demand meters (conceptual smart consumer meters)
+        return {
+          nodeId: tn.id,
+          timestampS: this.timeS,
+          flowLpm: flow !== null ? Number(flow.toFixed(3)) : null,
+          pressureBar: pressure !== null ? Number(pressure.toFixed(4)) : null,
+          connected,
+          sensorStatus,
+          ageS: fs.telemetryDelayS
+        };
+      });
+
+      this._lastNodeReadings = truthNodes.map(n => ({ flowLpm: n.flowLpm, pressureBar: n.pressureBar }));
+
+      // Handle delayed telemetry buffer
+      let deliveredPackets = rawPackets;
+      if (fs.telemetryDelayS > 0.05) {
+        this.delayBuffer.push({ releaseAt: this.timeS + fs.telemetryDelayS, packets: rawPackets });
+        const ready = this.delayBuffer.filter(item => item.releaseAt <= this.timeS);
+        if (ready.length > 0) {
+          deliveredPackets = ready[ready.length - 1].packets;
+          this.delayBuffer = this.delayBuffer.filter(item => item.releaseAt > this.timeS);
+        }
+      } else {
+        this.delayBuffer = [];
+      }
+
+      return {
+        timestampS: this.timeS,
+        truth: {
+          nodes: truthNodes,
+          segmentLeaksLpm: {
+            'A-B': m3sToLpm(segLeaksM3s['A-B']),
+            'B-C': m3sToLpm(segLeaksM3s['B-C']),
+            'C-D': m3sToLpm(segLeaksM3s['C-D'])
+          },
+          segmentVelocityMs: {
+            'A-B': segVel[0],
+            'B-C': segVel[1],
+            'C-D': segVel[2]
+          },
+          segmentLossBar: {
+            'A-B': segLossBar[0],
+            'B-C': segLossBar[1],
+            'C-D': segLossBar[2]
+          },
+          totalTrueLeakLpm,
+          cumulativeLossL: this.cumulativeLossL,
+          authDemandLpm: { ...fs.authDemand },
+          isolated: { ...fs.isolated },
+          activeTransient: Math.abs(transientBar) > 0.04,
+          transientBar
+        },
+        telemetry: {
+          timestampS: this.timeS,
+          packets: deliveredPackets,
+          // Known authorized consumer demand reported separately to mass-balance engine
+          reportedAuthDemandLpm: { ...fs.authDemand },
+          isolatedSegments: { ...fs.isolated },
+          latencyS: fs.telemetryDelayS
+        }
+      };
+    }
+  }
+
+  return {
+    HydraulicSimulator,
+    DEFAULT_CONFIG,
+    SEGMENTS,
+    NODES,
+    pipeAreaM2,
+    frictionHeadLossM,
+    orificeLeakM3s,
+    lpmToM3s,
+    m3sToLpm,
+    barToPa,
+    paToBar
+  };
+});
+
+/**
+ * AquaNova Leak Intelligence Engine (Independent Deterministic Rule & Residual Engine)
+ *
+ * IMPORTANT:
+ *  - This module receives ONLY noisy sensor telemetry packets and known authorized demand.
+ *  - It NEVER accesses ground-truth fault locations or leak sizes.
+ *  - Uses deterministic hydraulic mass-balance & Darcy-Weisbach residual rules—NOT AI/ML.
+ *  - Anomaly scores (0-100) are explicitly uncalibrated heuristic scores, not probabilities.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.AquaNovaIntelligence = factory();
+  }
+})(typeof self !== 'undefined' ? self : this, function () {
+  const SEGMENTS = ['A-B', 'B-C', 'C-D'];
+  const NODES = ['A', 'B', 'C', 'D'];
+
+  const STATES = {
+    NORMAL: 'Normal',
+    MONITORING: 'Monitoring',
+    TRANSIENT: 'Transient disturbance',
+    SUSPECTED: 'Suspected leak',
+    PERSISTENT: 'Persistent leak anomaly',
+    SENSOR_FAULT: 'Sensor fault',
+    INSUFFICIENT: 'Insufficient data',
+    RECOVERY: 'Recovery'
+  };
+
+  class LeakIntelligenceEngine {
+    constructor(options = {}) {
+      this.options = {
+        flowThresholdLpm: 1.25,       // unexplained mass-balance residual threshold
+        pressResidualThresholdBar: 0.08, // pressure drop beyond expected baseline
+        persistenceWindowS: 3.0,      // seconds anomaly must persist before alert
+        recoveryWindowS: 2.0,         // seconds clean readings needed to confirm recovery
+        emaAlpha: 0.35,               // exponential smoothing factor for noise filtering
+        expectedSegDropBar: 0.06,     // baseline friction drop estimate at ~20 L/min
+        ...options
+      };
+      this.reset();
+    }
+
+    reset() {
+      this.history = [];
+      this.smoothedFlow = { A: null, B: null, C: null, D: null };
+      this.smoothedPress = { A: null, B: null, C: null, D: null };
+      this.lastSeenRaw = { A: null, B: null, C: null, D: null };
+      this.stuckCount = { A: 0, B: 0, C: 0, D: 0 };
+      this.baselinePress = { A: 3.30, B: 3.24, C: 3.18, D: 3.12 };
+      this.segmentPersistS = { 'A-B': 0, 'B-C': 0, 'C-D': 0 };
+      this.cleanRecoveryS = 0;
+      this.wasInAlert = false;
+      this.lastStatus = STATES.NORMAL;
+      this.firstAlertTimeS = null;
+      this.lastEvalTimeS = 0;
+      this.incidents = [];
+      this.trendStats = {
+        transientCount: 0,
+        connectivityDrops: 0,
+        residualSlope: 0,
+        sensorDriftEvents: 0
+      };
+    }
+
+    setOptions(partial) {
+      this.options = { ...this.options, ...partial };
+    }
+
+    evaluate(telemetry) {
+      const t = telemetry.timestampS;
+      const dt = Math.max(0.05, t - this.lastEvalTimeS);
+      this.lastEvalTimeS = t;
+
+      const packets = telemetry.packets || [];
+      const auth = telemetry.reportedAuthDemandLpm || { 'A-B': 0, 'B-C': 0, 'C-D': 0 };
+      const isolated = telemetry.isolatedSegments || { 'A-B': false, 'B-C': false, 'C-D': false };
+
+      const byNode = {};
+      let offlineNodes = [];
+      let faultyNodes = [];
+      let staleLatency = telemetry.latencyS || 0;
+
+      packets.forEach(p => {
+        byNode[p.nodeId] = p;
+        if (!p.connected || p.flowLpm === null || p.pressureBar === null) {
+          offlineNodes.push(p.nodeId);
+          this.trendStats.connectivityDrops += (!p.connected ? 1 : 0);
+        } else {
+          // Stuck-value detector (real physical sensors exhibit micro-noise)
+          const prev = this.lastSeenRaw[p.nodeId];
+          if (prev !== null && prev.flow === p.flowLpm && prev.press === p.pressureBar) {
+            this.stuckCount[p.nodeId] += 1;
+          } else {
+            this.stuckCount[p.nodeId] = 0;
+          }
+          this.lastSeenRaw[p.nodeId] = { flow: p.flowLpm, press: p.pressureBar };
+
+          if (this.stuckCount[p.nodeId] >= 4 || p.sensorStatus === 'STUCK' || p.sensorStatus === 'DRIFT') {
+            faultyNodes.push(p.nodeId);
+            if (p.sensorStatus === 'DRIFT') this.trendStats.sensorDriftEvents += 1;
+          }
+
+          // EMA noise filtering
+          const a = this.options.emaAlpha;
+          this.smoothedFlow[p.nodeId] = this.smoothedFlow[p.nodeId] === null
+            ? p.flowLpm
+            : a * p.flowLpm + (1 - a) * this.smoothedFlow[p.nodeId];
+          this.smoothedPress[p.nodeId] = this.smoothedPress[p.nodeId] === null
+            ? p.pressureBar
+            : a * p.pressureBar + (1 - a) * this.smoothedPress[p.nodeId];
+        }
+      });
+
+      const validCount = NODES.filter(n => !offlineNodes.includes(n) && byNode[n] && byNode[n].flowLpm !== null).length;
+
+      // Global pressure spike detector (distinguish transient hammer wave from localized loss)
+      const avgP = NODES.reduce((s, n) => s + (this.smoothedPress[n] || 0), 0) / Math.max(1, validCount);
+      const inletDeltaP = this.smoothedPress.A !== null ? Math.abs(this.smoothedPress.A - this.baselinePress.A) : 0;
+
+      // Evaluate each adjacent segment independently using mass balance & pressure residual
+      const segmentMetrics = [];
+      let totalEstimatedLossLpm = 0;
+
+      for (let i = 0; i < 3; i++) {
+        const seg = SEGMENTS[i];
+        const upId = NODES[i];
+        const downId = NODES[i + 1];
+        const upOk = !offlineNodes.includes(upId) && this.smoothedFlow[upId] !== null;
+        const downOk = !offlineNodes.includes(downId) && this.smoothedFlow[downId] !== null;
+
+        if (!upOk || !downOk || isolated[seg]) {
+          this.segmentPersistS[seg] = 0;
+          segmentMetrics.push({
+            segment: seg,
+            upId,
+            downId,
+            available: false,
+            isolated: Boolean(isolated[seg]),
+            qIn: upOk ? this.smoothedFlow[upId] : null,
+            qOut: downOk ? this.smoothedFlow[downId] : null,
+            authDemand: auth[seg] || 0,
+            unexplainedLossLpm: 0,
+            observedDropBar: 0,
+            expectedDropBar: this.options.expectedSegDropBar,
+            pressureResidualBar: 0,
+            anomalyScore: 0,
+            persistS: 0
+          });
+          continue;
+        }
+
+        const qIn = this.smoothedFlow[upId];
+        const qOut = this.smoothedFlow[downId];
+        const authQ = auth[seg] || 0;
+        const unexplainedLossLpm = qIn - qOut - authQ;
+
+        const observedDropBar = this.smoothedPress[upId] - this.smoothedPress[downId];
+        // Scale expected friction drop roughly with Q^2 relative to 20 L/min baseline
+        const expectedDropBar = this.options.expectedSegDropBar * Math.pow(Math.max(0.2, qIn / 20.0), 1.85);
+        const pressureResidualBar = observedDropBar - expectedDropBar;
+
+        // Evidence fusion -> uncalibrated heuristic anomaly score (0..100)
+        const flowExcess = Math.max(0, unexplainedLossLpm - this.options.flowThresholdLpm * 0.45);
+        const flowTerm = Math.min(68, (flowExcess / Math.max(0.5, this.options.flowThresholdLpm)) * 38);
+        const pressTerm = Math.min(32, (Math.max(0, pressureResidualBar) / Math.max(0.03, this.options.pressResidualThresholdBar)) * 22);
+        const sensorPenalty = (faultyNodes.includes(upId) || faultyNodes.includes(downId)) ? 0.55 : 1.0;
+
+        let rawScore = (flowTerm + pressTerm) * sensorPenalty;
+        rawScore = Math.max(0, Math.min(100, rawScore));
+
+        const overThresh = unexplainedLossLpm >= this.options.flowThresholdLpm &&
+                           !(faultyNodes.includes(upId) || faultyNodes.includes(downId));
+
+        if (overThresh) {
+          this.segmentPersistS[seg] += dt;
+        } else {
+          // Hysteresis decay rather than instant reset
+          this.segmentPersistS[seg] = Math.max(0, this.segmentPersistS[seg] - dt * 1.4);
+        }
+
+        if (unexplainedLossLpm >= this.options.flowThresholdLpm * 0.8 && !faultyNodes.includes(upId) && !faultyNodes.includes(downId)) {
+          totalEstimatedLossLpm += Math.max(0, unexplainedLossLpm);
+        }
+
+        segmentMetrics.push({
+          segment: seg,
+          upId,
+          downId,
+          available: true,
+          isolated: false,
+          qIn,
+          qOut,
+          authDemand: authQ,
+          unexplainedLossLpm,
+          observedDropBar,
+          expectedDropBar,
+          pressureResidualBar,
+          anomalyScore: Math.round(rawScore),
+          persistS: this.segmentPersistS[seg]
+        });
+      }
+
+      // Rank segments by anomaly score & persistence
+      const ranked = [...segmentMetrics].filter(m => m.available).sort((a, b) => (b.anomalyScore + b.persistS * 12) - (a.anomalyScore + a.persistS * 12));
+      const top = ranked[0] || null;
+      const maxScore = top ? top.anomalyScore : 0;
+
+      // Determine overall engine state (8 honest states)
+      const activeLeakingSegs = segmentMetrics.filter(m => m.available && m.persistS >= this.options.persistenceWindowS);
+      const anyMonitoringSeg = segmentMetrics.some(m => m.available && m.unexplainedLossLpm >= this.options.flowThresholdLpm * 0.85);
+      const globalTransient = inletDeltaP > 0.14 && !anyMonitoringSeg;
+
+      let status = STATES.NORMAL;
+      let suspectedSegments = [];
+      let evidence = [];
+      let recommendation = 'Continue routine distributed monitoring. All segments within expected mass balance.';
+
+      if (validCount < 2) {
+        status = STATES.INSUFFICIENT;
+        evidence.push(`Only ${validCount} of 4 sensor nodes are reporting valid telemetry.`);
+        recommendation = 'Restore telemetry link or power to offline nodes before relying on automated localization.';
+      } else if (faultyNodes.length > 0 && activeLeakingSegs.length === 0) {
+        status = STATES.SENSOR_FAULT;
+        evidence.push(`Abnormal sensor behavior detected on Node ${faultyNodes.join(', ')}.`);
+        evidence.push('Mass-balance alert suppressed to avoid misclassifying sensor fault as a pipe rupture.');
+        recommendation = `Inspect and recalibrate Node ${faultyNodes.join(', ')} transducer/flow meter before scheduling excavation.`;
+      } else if (activeLeakingSegs.length > 0) {
+        status = STATES.PERSISTENT;
+        suspectedSegments = activeLeakingSegs.map(m => m.segment);
+        this.wasInAlert = true;
+        this.cleanRecoveryS = 0;
+        if (this.firstAlertTimeS === null) this.firstAlertTimeS = t;
+        activeLeakingSegs.forEach(m => {
+          evidence.push(`Segment ${m.segment}: ${m.qIn.toFixed(1)} L/min in vs ${m.qOut.toFixed(1)} L/min out (auth demand ${m.authDemand.toFixed(1)} L/min).`);
+          evidence.push(`Unexplained loss: ${m.unexplainedLossLpm.toFixed(2)} L/min; ΔP residual: ${m.pressureResidualBar >= 0 ? '+' : ''}${m.pressureResidualBar.toFixed(3)} bar.`);
+          evidence.push(`Anomaly persisted ${m.persistS.toFixed(1)}s (threshold ${this.options.persistenceWindowS.toFixed(1)}s).`);
+        });
+        recommendation = `Dispatch inspection team to verify suspected segment ${suspectedSegments.join(', ')}. Confirm physical leak before operator-authorized isolation.`;
+      } else if (anyMonitoringSeg && top && top.persistS > 0.3) {
+        status = STATES.SUSPECTED;
+        suspectedSegments = [top.segment];
+        evidence.push(`Possible unexplained flow drop in ${top.segment}: ${top.unexplainedLossLpm.toFixed(2)} L/min.`);
+        evidence.push(`Evaluating persistence: ${top.persistS.toFixed(1)}s / ${this.options.persistenceWindowS.toFixed(1)}s.`);
+        recommendation = `Hold automated alert until anomaly persists past ${this.options.persistenceWindowS.toFixed(1)}s to filter transient noise.`;
+      } else if (globalTransient) {
+        status = STATES.TRANSIENT;
+        this.trendStats.transientCount += 1;
+        evidence.push(`Upstream pressure fluctuated by ${inletDeltaP.toFixed(2)} bar relative to baseline.`);
+        evidence.push('Mass balance across adjacent segments stayed consistent—no sustained loss confirmed.');
+        recommendation = 'Transient disturbance filtered. No excavation or valve closure recommended.';
+      } else if (this.wasInAlert) {
+        this.cleanRecoveryS += dt;
+        if (this.cleanRecoveryS < this.options.recoveryWindowS) {
+          status = STATES.RECOVERY;
+          evidence.push(`Balanced flow restored (${this.cleanRecoveryS.toFixed(1)}s / ${this.options.recoveryWindowS.toFixed(1)}s verification window).`);
+          recommendation = 'Verifying sustained post-repair stability before clearing incident.';
+        } else {
+          this.wasInAlert = false;
+          this.firstAlertTimeS = null;
+          status = STATES.NORMAL;
+        }
+      } else if (staleLatency > 1.5 || offlineNodes.length > 0) {
+        status = STATES.MONITORING;
+        evidence.push(offlineNodes.length > 0
+          ? `Node ${offlineNodes.join(', ')} offline; remaining adjacent segments monitored.`
+          : `Elevated telemetry latency (${staleLatency.toFixed(1)}s).`);
+        recommendation = 'Check gateway connectivity while continuing reduced-coverage monitoring.';
+      }
+
+      // Maintain rolling history (last ~120 samples)
+      const record = {
+        t,
+        status,
+        maxScore,
+        totalEstimatedLossLpm,
+        suspectedSegments,
+        segmentMetrics
+      };
+      this.history.push(record);
+      if (this.history.length > 120) this.history.shift();
+
+      // Experimental trend analysis -> maintenance priority score (0-100)
+      if (this.history.length >= 12) {
+        const half = Math.floor(this.history.length / 2);
+        const firstAvg = this.history.slice(0, half).reduce((s, r) => s + r.totalEstimatedLossLpm, 0) / half;
+        const secondAvg = this.history.slice(half).reduce((s, r) => s + r.totalEstimatedLossLpm, 0) / (this.history.length - half);
+        this.trendStats.residualSlope = secondAvg - firstAvg;
+      }
+      const priorityScore = Math.min(100, Math.round(
+        (activeLeakingSegs.length > 0 ? 55 : 0) +
+        Math.max(0, this.trendStats.residualSlope * 10) +
+        Math.min(20, this.trendStats.transientCount * 0.4) +
+        Math.min(20, this.trendStats.connectivityDrops * 0.5) +
+        (faultyNodes.length > 0 ? 25 : 0)
+      ));
+
+      // Log incident transitions
+      if (status !== this.lastStatus) {
+        this.incidents.unshift({
+          timestampS: t,
+          from: this.lastStatus,
+          to: status,
+          segment: suspectedSegments.join(', ') || 'Network',
+          estLossLpm: totalEstimatedLossLpm,
+          note: evidence[0] || recommendation
+        });
+        if (this.incidents.length > 25) this.incidents.pop();
+        this.lastStatus = status;
+      }
+
+      return {
+        timestampS: t,
+        status,
+        anomalyScore: maxScore, // Explicitly uncalibrated heuristic score
+        suspectedSegments,
+        estimatedLossLpm: totalEstimatedLossLpm,
+        segmentMetrics,
+        offlineNodes,
+        faultyNodes,
+        validCount,
+        latencyS: staleLatency,
+        evidence: evidence.length ? evidence : [
+          `All ${validCount} connected nodes reporting balanced flow and expected friction gradient.`,
+          `Average system pressure: ${avgP.toFixed(2)} bar.`
+        ],
+        recommendation,
+        priorityScore,
+        trendStats: { ...this.trendStats },
+        incidents: this.incidents,
+        firstAlertTimeS: this.firstAlertTimeS
+      };
+    }
+  }
+
+  return {
+    LeakIntelligenceEngine,
+    STATES,
+    SEGMENTS,
+    NODES
+  };
+});
+
+/**
+ * AquaNova — Reproducible Seeded Validation Suite
+ * Runs deterministic simulation benchmarks across leak sizes, locations, demands,
+ * transients, noise levels, and sensor faults.
+ *
+ * All outputs are SIMULATION BENCHMARKS—not physical field validation results.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(root.AquaNovaHydraulics, root.AquaNovaIntelligence);
+  } else {
+    root.AquaNovaValidation = factory(root.AquaNovaHydraulics, root.AquaNovaIntelligence);
+  }
+})(typeof self !== 'undefined' ? self : this, function (H, I) {
+  const TEST_CASES = [
+    { name: 'Baseline Normal (low noise)', type: 'normal', noise: 0.8, seed: 101 },
+    { name: 'Baseline Normal (high noise)', type: 'normal', noise: 2.2, seed: 102 },
+    { name: 'Authorized Demand B-C (6 L/min)', type: 'demand', seg: 'B-C', demand: 6, noise: 1.0, seed: 103 },
+    { name: 'Authorized Demand C-D (4 L/min)', type: 'demand', seg: 'C-D', demand: 4, noise: 1.2, seed: 104 },
+    { name: 'Transient Valve Hammer', type: 'transient', noise: 1.0, seed: 105 },
+    { name: 'Pump Pressure Ripple', type: 'pump', noise: 1.0, seed: 106 },
+    { name: 'Small Leak A-B (3.0 mm)', type: 'leak', seg: 'A-B', mm: 3.0, noise: 1.0, seed: 201 },
+    { name: 'Moderate Leak A-B (4.5 mm)', type: 'leak', seg: 'A-B', mm: 4.5, noise: 1.2, seed: 202 },
+    { name: 'Major Leak A-B (6.5 mm)', type: 'leak', seg: 'A-B', mm: 6.5, noise: 1.5, seed: 203 },
+    { name: 'Small Leak B-C (3.0 mm)', type: 'leak', seg: 'B-C', mm: 3.0, noise: 1.0, seed: 204 },
+    { name: 'Moderate Leak B-C (4.5 mm)', type: 'leak', seg: 'B-C', mm: 4.5, noise: 1.2, seed: 205 },
+    { name: 'Major Leak B-C (6.5 mm)', type: 'leak', seg: 'B-C', mm: 6.5, noise: 1.5, seed: 206 },
+    { name: 'Leak B-C + Demand (4 L/min)', type: 'leak_demand', seg: 'B-C', mm: 4.5, demand: 4, noise: 1.2, seed: 207 },
+    { name: 'Small Leak C-D (3.0 mm)', type: 'leak', seg: 'C-D', mm: 3.0, noise: 1.0, seed: 208 },
+    { name: 'Moderate Leak C-D (4.5 mm)', type: 'leak', seg: 'C-D', mm: 4.5, noise: 1.2, seed: 209 },
+    { name: 'Major Leak C-D (6.5 mm)', type: 'leak', seg: 'C-D', mm: 6.5, noise: 1.5, seed: 210 },
+    { name: 'Dual Leak (A-B + C-D)', type: 'multi', map: { 'A-B': 4.0, 'C-D': 4.0 }, noise: 1.0, seed: 211 },
+    { name: 'Sensor Fault: Stuck Node B', type: 'sensor', node: 'B', mode: 'stuck', noise: 1.0, seed: 301 },
+    { name: 'Sensor Fault: Dropout Node C', type: 'sensor', node: 'C', mode: 'dropout', noise: 1.0, seed: 302 },
+    { name: 'Sensor Fault: Drift Node B', type: 'sensor', node: 'B', mode: 'drift', noise: 1.0, seed: 303 },
+    { name: 'High Noise Leak B-C (5.0 mm)', type: 'leak', seg: 'B-C', mm: 5.0, noise: 3.0, seed: 304 },
+    { name: 'Delayed Telemetry Leak C-D', type: 'delay', seg: 'C-D', mm: 4.5, delayS: 1.5, noise: 1.0, seed: 305 },
+    { name: 'Low Pressure Leak B-C (2.0 bar)', type: 'lowp', seg: 'B-C', mm: 4.5, pBar: 2.0, noise: 1.0, seed: 306 },
+    { name: 'Comm Loss Node D (Normal)', type: 'comm', node: 'D', noise: 1.0, seed: 307 }
+  ];
+
+  function runValidationSuite(options = {}) {
+    const dt = 0.5;
+    const steps = 28; // 14s simulated time per test case
+    const results = [];
+
+    let leakTests = 0, truePos = 0, falseNeg = 0, localizedExact = 0;
+    let nonLeakTests = 0, falsePos = 0;
+    let sensorTests = 0, sensorHandled = 0;
+    let latencies = [];
+    let absErrors = [];
+
+    TEST_CASES.forEach(tc => {
+      const sim = new H.HydraulicSimulator({
+        sensorNoiseFlowPct: tc.noise,
+        supplyPressureBar: tc.pBar || 3.30
+      }, tc.seed);
+      const engine = new I.LeakIntelligenceEngine(options);
+
+      // Warm up 4 baseline steps
+      for (let w = 0; w < 4; w++) {
+        engine.evaluate(sim.step(dt).telemetry);
+      }
+
+      const injectAt = sim.timeS;
+      if (tc.type === 'leak') sim.injectLeak(tc.seg, tc.mm);
+      else if (tc.type === 'demand') sim.setAuthorizedDemand(tc.seg, tc.demand);
+      else if (tc.type === 'leak_demand') { sim.injectLeak(tc.seg, tc.mm); sim.setAuthorizedDemand(tc.seg, tc.demand); }
+      else if (tc.type === 'multi') sim.injectMultiLeak(tc.map);
+      else if (tc.type === 'transient') sim.triggerValveTransient(3.5, 0.42);
+      else if (tc.type === 'pump') sim.setPumpFluctuation(0.28);
+      else if (tc.type === 'sensor') sim.injectSensorFault(tc.node, tc.mode);
+      else if (tc.type === 'delay') { sim.setTelemetryDelay(tc.delayS); sim.injectLeak(tc.seg, tc.mm); }
+      else if (tc.type === 'lowp') sim.injectLeak(tc.seg, tc.mm);
+      else if (tc.type === 'comm') sim.setCommLoss(tc.node);
+
+      let finalEval = null;
+      let lastTruth = null;
+      let detectLatencyS = null;
+
+      for (let s = 0; s < steps; s++) {
+        const out = sim.step(dt);
+        lastTruth = out.truth;
+        finalEval = engine.evaluate(out.telemetry);
+        if (detectLatencyS === null && finalEval.status === I.STATES.PERSISTENT) {
+          detectLatencyS = finalEval.timestampS - injectAt;
+        }
+      }
+
+      const isLeakCase = ['leak', 'leak_demand', 'multi', 'delay', 'lowp'].includes(tc.type);
+      const isSensorCase = ['sensor', 'comm'].includes(tc.type);
+      const predictedAlert = finalEval.status === I.STATES.PERSISTENT;
+      const expectedSegs = tc.type === 'multi' ? Object.keys(tc.map) : (isLeakCase ? [tc.seg] : []);
+      const predSegs = finalEval.suspectedSegments;
+
+      let passed = false;
+      let errLpm = null;
+
+      if (isLeakCase) {
+        leakTests++;
+        if (predictedAlert) {
+          truePos++;
+          if (detectLatencyS !== null) latencies.push(detectLatencyS);
+          const match = expectedSegs.every(e => predSegs.includes(e)) && predSegs.length === expectedSegs.length;
+          if (match) localizedExact++;
+          errLpm = Math.abs(finalEval.estimatedLossLpm - lastTruth.totalTrueLeakLpm);
+          absErrors.push(errLpm);
+          passed = match;
+        } else {
+          falseNeg++;
+        }
+      } else if (isSensorCase) {
+        sensorTests++;
+        const handled = !predictedAlert; // did not falsely declare pipe rupture
+        if (handled) sensorHandled++;
+        passed = handled;
+      } else {
+        nonLeakTests++;
+        if (predictedAlert) falsePos++;
+        else passed = true;
+      }
+
+      results.push({
+        name: tc.name,
+        type: tc.type,
+        expected: expectedSegs.length ? expectedSegs.join(', ') : (isSensorCase ? 'No false leak' : 'Normal/Filtered'),
+        predicted: finalEval.status === I.STATES.PERSISTENT ? predSegs.join(', ') : finalEval.status,
+        trueLossLpm: Number(lastTruth.totalTrueLeakLpm.toFixed(2)),
+        estLossLpm: Number(finalEval.estimatedLossLpm.toFixed(2)),
+        errorLpm: errLpm !== null ? Number(errLpm.toFixed(2)) : null,
+        latencyS: detectLatencyS !== null ? Number(detectLatencyS.toFixed(1)) : null,
+        passed
+      });
+    });
+
+    const avg = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
+
+    return {
+      totalTests: TEST_CASES.length,
+      passedCount: results.filter(r => r.passed).length,
+      detectionRatePct: leakTests ? Number(((truePos / leakTests) * 100).toFixed(1)) : 0,
+      falsePositiveRatePct: nonLeakTests ? Number(((falsePos / nonLeakTests) * 100).toFixed(1)) : 0,
+      falseNegativeRatePct: leakTests ? Number(((falseNeg / leakTests) * 100).toFixed(1)) : 0,
+      localizationAccuracyPct: leakTests ? Number(((localizedExact / leakTests) * 100).toFixed(1)) : 0,
+      sensorFaultHandledPct: sensorTests ? Number(((sensorHandled / sensorTests) * 100).toFixed(1)) : 0,
+      avgLatencyS: Number(avg(latencies).toFixed(2)),
+      avgAbsErrorLpm: Number(avg(absErrors).toFixed(2)),
+      results
+    };
+  }
+
+  return { runValidationSuite, TEST_CASES };
+});
+
+  </script>
+
+  <!-- MAIN APPLICATION CONTROLLER -->
+  <script>
+  (function () {
+    const H = window.AquaNovaHydraulics;
+    const I = window.AquaNovaIntelligence;
+    const V = window.AquaNovaValidation;
+
+    const sim = new H.HydraulicSimulator({}, 42);
+    const engine = new I.LeakIntelligenceEngine();
+
+    let appMode = 'twin'; // 'city' | 'twin' | 'command'
+    let simRunning = true;
+    let simSpeed = 1.0;
+    let is2DFallback = false;
+    let isExploded = false;
+    let isCutaway = true;
+    let showHeatmap = true;
+    let explodeT = 0;
+    let activeLeakMm = 4.5;
+    let blindMode = { active: false, actualSeg: null, startedAt: 0 };
+    let lastOut = null;
+    let lastEval = null;
+    let selectedHwId = 'esp32';
+    let judgeActive = false;
+    let judgePaused = false;
+    let judgeVoice = false;
+    let judgeChapterIdx = 0;
+    let judgeElapsed = 0;
+
+    // History arrays for Chart.js
+    const chartHist = { t: [], flowA: [], flowD: [], pressA: [], pressD: [], score: [], loss: [] };
+    const cityLayers = { xray: true, road: true, soil: true, pipes: true, flow: true, sensors: true, alerts: true };
+
+    const HW_COMPONENTS = [
+      { id: 'enclosure', name: 'Protective Enclosure', role: 'Houses electronics against dust & splashes (IP65 target—unverified)', conn: 'Mounts atop pipe saddle', data: 'N/A (mechanical)', fail: 'Seal aging, UV cracking', cal: 'Visual check', maint: 'Clean gasket yearly' },
+      { id: 'gasket', name: 'Enclosure Gasket', role: 'Compression perimeter seal between lid and body', conn: 'Lid flange channel', data: 'N/A', fail: 'Moisture ingress', cal: 'None', maint: 'Replace if brittle' },
+      { id: 'esp32', name: 'ESP32 Controller', role: 'Intended edge MCU for sampling, EMA filtering & telemetry uplink', conn: 'SPI/I2C/ADC + Wi-Fi/LoRa', data: 'JSON packets (node, t, Q, P)', fail: 'Power brownout, hang', cal: 'Firmware watchdog', maint: 'OTA / reboot check' },
+      { id: 'flow', name: 'Inline Flow Sensor', role: 'Measures volumetric flow rate (L/min)', conn: 'Pulse/interrupt pin to ESP32', data: 'Flow frequency → L/min', fail: 'Debris fouling, bearing wear', cal: 'Bucket/gravimetric K-factor', maint: 'Periodic flush' },
+      { id: 'pressure', name: 'Pressure Transducer', role: 'Measures static gauge pressure (bar)', conn: 'Brass tap → ADC + conditioning', data: '0.5–4.5V → bar', fail: 'Zero drift, overpressure', cal: 'Deadweight/ref gauge', maint: 'Annual zero-check' },
+      { id: 'pcb', name: 'Signal Conditioning PCB', role: 'Voltage divider, RC anti-alias filter & surge protection', conn: 'Between transducers & ESP32', data: 'Clean analog/pulse levels', fail: 'Corrosion, cold solder', cal: 'Bench offset trim', maint: 'Desiccant check' },
+      { id: 'antenna', name: 'Communication Antenna', role: 'Transmits conceptual telemetry packets to gateway', conn: 'RF feed / U.FL connector', data: 'RF payload uplink', fail: 'Shadowing in chambers', cal: 'RSSI link check', maint: 'Verify mount' },
+      { id: 'power', name: 'Power Supply / Battery', role: 'Regulated 3.3V/5V supply (grid or solar+LiFePO4 proposed)', conn: 'Power rail + buck converter', data: 'Battery voltage telemetry', fail: 'Depletion, heat', cal: 'Cutoff threshold', maint: 'Swap per duty cycle' }
+    ];
+
+    const LIFECYCLE_STAGES = [
+      'Healthy operation', 'Hidden leak begins', 'Sensors observe anomalies',
+      'Engine evaluates persistence', 'Suspected segment identified', 'Operator alert issued',
+      'Inspection recommended', 'Operator isolates segment', 'Simulated repair completed',
+      'Baseline flow & pressure return', 'Recovery verified'
+    ];
+
+    const JUDGE_CHAPTERS = [
+      { time: '0:00–0:25', dur: 12, title: 'The Hidden Water Leakage Problem', mode: 'city', setup: 'leakBC', cam: 'complete', text: 'Underground urban pipes hide leaks beneath roads and soil. Without distributed visibility, operators only discover losses after damage or severe low pressure.' },
+      { time: '0:25–0:50', dur: 12, title: 'Distributed 4-Node Architecture', mode: 'twin', setup: 'normal', cam: 'sensor', explode: true, text: 'AquaNova places proposed ESP32-based flow and pressure monitoring nodes at adjacent segments (A, B, C, D) to compare neighboring readings.' },
+      { time: '0:50–1:20', dur: 12, title: 'Normal Baseline Operation', mode: 'twin', setup: 'normal', cam: 'complete', explode: false, text: 'Under normal flow (~20.0 L/min, 3.3 bar inlet), mass balance matches across every segment and Darcy–Weisbach friction drop stays within expectation.' },
+      { time: '1:20–1:50', dur: 16, title: 'Hidden Leak Injection & Detection', mode: 'twin', setup: 'leakBC', cam: 'leak', explode: false, text: 'When a hidden leak opens in B–C, our independent engine detects unexplained flow loss and pressure residual—localizing B–C purely from noisy sensor data.' },
+      { time: '1:50–2:10', dur: 12, title: 'Transient Disturbance Filtering', mode: 'twin', setup: 'transient', cam: 'complete', text: 'A sudden valve closure sends an amber pressure pulse down the line. Because it does not cause sustained mass loss, AquaNova filters out the false alarm.' },
+      { time: '2:10–2:35', dur: 12, title: 'Repair & Recovery Verification', mode: 'twin', setup: 'normal', cam: 'complete', text: 'After operator-authorized isolation and simulated repair, flow and pressure return to baseline and the engine confirms recovery.' },
+      { time: '2:35–3:00', dur: 12, title: 'Impact, Scalability & Roadmap', mode: 'command', setup: 'leakBC', cam: 'complete', text: 'AquaNova scales via campus DMA zoning. All metrics here are simplified simulation benchmarks pending physical ESP32 hardware and field validation.' }
+    ];
+
+    const QA_ITEMS = [
+      ['What problem does AquaNova solve?', 'Helps operators detect and narrow down suspected underground pipeline leak segments earlier than purely reactive manual inspection.'],
+      ['Why four distributed nodes?', 'Pairs of adjacent nodes bound each segment (A–B, B–C, C–D), enabling differential mass-balance localization rather than whole-site alerts.'],
+      ['Why measure both flow and pressure?', 'Flow quantifies mass loss; pressure confirms hydraulic head residuals and helps spot transient shocks or sensor inconsistencies.'],
+      ['How does it separate demand from leaks?', 'Known/metered authorized demand is subtracted in Q_loss = Q_up − Q_down − Q_auth before triggering an anomaly score.'],
+      ['How does it handle transients?', 'A persistence window and global inlet pressure spike check filter brief valve/pump surges before declaring a persistent leak.'],
+      ['What if a sensor fails or disconnects?', 'Stuck-value checks, dropout detection, and offline flags switch status to Sensor fault / Insufficient data instead of falsely reporting a rupture.'],
+      ['Can it detect multiple leaks?', 'Yes—each adjacent segment is scored independently, so simultaneous leaks in A–B and C–D are both flagged in our validation suite.'],
+      ['What are the key limitations?', 'This prototype uses a simplified 1D hydraulic model. Real deployment requires sensor calibration, power/RF engineering, and physical field validation.']
+    ];
+
+    // =====================================================================
+    // THREE.JS SETUP (Mode A City + Mode B Engineering Twin)
+    // =====================================================================
+    let renderer, scene, camera, webglOk = true;
+    const viewport = document.getElementById('viewport-wrap');
+    const labelsLayer = document.getElementById('labels-3d');
+
+    const twinGroup = new THREE.Group();
+    const cityGroup = new THREE.Group();
+    const NODE_X = [-5.4, -1.8, 1.8, 5.4];
+    const PIPE_Y = 1.5;
+    const PIPE_R = 0.44;
+    const WATER_R = 0.35;
+
+    let mats, dropletTex, pipeShells = [], waterCores = [], nodeLeds = [], nodeExplode = [];
+    let flowGeo, flowParticles, flowMeta = [], flowSpeeds = [];
+    let leakGroup, zoneGlow, sprayGeo, sprayVel = [], puddleRipples = [];
+    let surgeRing, surgeBand, telemetryDots = [];
+    let cityRoadMat, citySoilGroup, cityPipeGroup, cityFlowGroup, citySensorGroup, cityAlertGroup, cityLeakJet, cityPuddle;
+    let pinEls = {}, leakPinEl;
+
+    const FLOW_COUNT = 380, SPRAY_COUNT = 190;
+
+    function initThree() {
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+        viewport.appendChild(renderer.domElement);
+      } catch (e) {
+        webglOk = false;
+        is2DFallback = true;
+        document.getElementById('fallback-2d').classList.remove('hidden');
+        return;
+      }
+
+      scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x061219, 0.025);
+      camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 140);
+
+      // Lighting
+      scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0b1f29, 0.92));
+      const key = new THREE.DirectionalLight(0xffffff, 1.35);
+      key.position.set(10, 14, 11);
+      key.castShadow = true;
+      key.shadow.mapSize.set(1024, 1024);
+      key.shadow.camera.left = -14; key.shadow.camera.right = 14;
+      key.shadow.camera.top = 10; key.shadow.camera.bottom = -10;
+      scene.add(key);
+      const rim = new THREE.DirectionalLight(0x2dd4bf, 0.8);
+      rim.position.set(-10, 7, -8);
+      scene.add(rim);
+
+      // Soft droplet texture
+      const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+      const g = c.getContext('2d');
+      const gr = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+      gr.addColorStop(0, 'rgba(255,255,255,1)');
+      gr.addColorStop(0.35, 'rgba(186,230,253,0.9)');
+      gr.addColorStop(1, 'rgba(14,165,233,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      dropletTex = new THREE.CanvasTexture(c);
+
+      mats = {
+        steel: new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.78, roughness: 0.32 }),
+        steelLight: new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.82, roughness: 0.25 }),
+        brass: new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.86, roughness: 0.26 }),
+        rubber: new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.1, roughness: 0.86 }),
+        enclosure: new THREE.MeshStandardMaterial({ color: 0x0f2533, metalness: 0.3, roughness: 0.42 }),
+        lid: new THREE.MeshStandardMaterial({ color: 0x1e4054, metalness: 0.25, roughness: 0.36 }),
+        pcb: new THREE.MeshStandardMaterial({ color: 0x0f5c4c, metalness: 0.3, roughness: 0.5 }),
+        chip: new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.65, roughness: 0.3 }),
+        acrylic: new THREE.MeshPhysicalMaterial({ color: 0xbbeeff, transparent: true, opacity: 0.26, roughness: 0.08, depthWrite: false }),
+        solidPipe: new THREE.MeshStandardMaterial({ color: 0x1e3a4c, metalness: 0.65, roughness: 0.35 }),
+        water: new THREE.MeshPhysicalMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.25, transparent: true, opacity: 0.58, roughness: 0.12 })
+      };
+
+      buildEngineeringTwin();
+      buildCityScene();
+
+      scene.add(twinGroup);
+      scene.add(cityGroup);
+      cityGroup.visible = false;
+
+      buildPins();
+      bindPointerControls();
+    }
+
+    function buildEngineeringTwin() {
+      // Plinth
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(19.6, 0.28, 6.2), new THREE.MeshStandardMaterial({ color: 0x0c1f2b, roughness: 0.62, metalness: 0.32 }));
+      plinth.position.set(-0.3, -0.14, 0); plinth.receiveShadow = true;
+      twinGroup.add(plinth);
+      const grid = new THREE.GridHelper(19, 38, 0x1e4a5c, 0x0e2a36);
+      grid.position.set(-0.3, 0.01, 0); grid.scale.z = 0.32;
+      twinGroup.add(grid);
+
+      // Supply Reservoir Tank (far left)
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 2.3, 28), new THREE.MeshPhysicalMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.32, roughness: 0.12, depthWrite: false }));
+      tank.position.set(-8.8, 1.15, 0);
+      twinGroup.add(tank);
+      const tankWater = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 1.75, 24), mats.water);
+      tankWater.position.set(-8.8, 0.9, 0);
+      twinGroup.add(tankWater);
+      const tankCap = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 0.14, 28), mats.steel);
+      tankCap.position.set(-8.8, 2.35, 0);
+      twinGroup.add(tankCap);
+
+      // Pump & Motor Unit
+      const pumpBody = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.72, 20), mats.steelLight);
+      pumpBody.rotation.z = Math.PI / 2; pumpBody.position.set(-7.15, 1.12, 0);
+      twinGroup.add(pumpBody);
+      const pumpBase = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.72, 0.85), mats.steel);
+      pumpBase.position.set(-7.15, 0.36, 0);
+      twinGroup.add(pumpBase);
+
+      // Pipe sections (A-B, B-C, C-D + stubs)
+      function addPipe(x1, x2, track) {
+        const len = x2 - x1, cx = (x1 + x2) / 2;
+        const sg = new THREE.CylinderGeometry(PIPE_R, PIPE_R, len, 32, 1, true); sg.rotateZ(Math.PI / 2);
+        const shell = new THREE.Mesh(sg, mats.acrylic.clone());
+        shell.position.set(cx, PIPE_Y, 0);
+        twinGroup.add(shell);
+        const wg = new THREE.CylinderGeometry(WATER_R, WATER_R, len - 0.02, 24); wg.rotateZ(Math.PI / 2);
+        const water = new THREE.Mesh(wg, mats.water.clone());
+        water.position.set(cx, PIPE_Y, 0);
+        twinGroup.add(water);
+        if (track) { pipeShells.push(shell); waterCores.push(water); }
+      }
+      addPipe(-7.8, NODE_X[0], false);
+      addPipe(NODE_X[0], NODE_X[1], true);
+      addPipe(NODE_X[1], NODE_X[2], true);
+      addPipe(NODE_X[2], NODE_X[3], true);
+      addPipe(NODE_X[3], 7.4, false);
+
+      // Outlet Valve Wheel
+      const valveStem = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.65, 12), mats.brass);
+      valveStem.position.set(6.7, PIPE_Y + 0.6, 0);
+      twinGroup.add(valveStem);
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.045, 10, 24), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 }));
+      wheel.rotation.x = Math.PI / 2; wheel.position.set(6.7, PIPE_Y + 0.94, 0);
+      twinGroup.add(wheel);
+
+      // 4 Explodable ESP32 Sensor Nodes (A, B, C, D)
+      NODE_X.forEach((x, idx) => {
+        const g = new THREE.Group(); g.position.set(x, 0, 0); twinGroup.add(g);
+        const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, PIPE_Y - PIPE_R, 14), mats.steel);
+        stand.position.y = (PIPE_Y - PIPE_R) / 2; stand.castShadow = true; g.add(stand);
+
+        [-0.34, 0.34].forEach(dx => {
+          const fl = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.11, 24), mats.steel);
+          fl.rotation.z = Math.PI / 2; fl.position.set(dx, PIPE_Y, 0); g.add(fl);
+        });
+        const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.52, 24), mats.brass);
+        collar.rotation.z = Math.PI / 2; collar.position.set(0, PIPE_Y, 0); g.add(collar);
+
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.48, 12), mats.brass);
+        stem.position.set(0, PIPE_Y + 0.68, 0); g.add(stem);
+
+        const ledMat = new THREE.MeshStandardMaterial({ color: 0x2dd4bf, emissive: 0x2dd4bf, emissiveIntensity: 1.4 });
+        nodeLeds.push(ledMat);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.036, 10, 24), ledMat);
+        ring.rotation.x = Math.PI / 2; ring.position.set(0, PIPE_Y + 0.96, 0); g.add(ring);
+
+        const box = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.38, 0.7), mats.enclosure);
+        box.position.set(0, PIPE_Y + 1.18, 0); box.castShadow = true; g.add(box);
+        const gasket = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.04, 0.74), mats.rubber);
+        gasket.position.set(0, PIPE_Y + 1.38, 0); g.add(gasket);
+        const pcb = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 0.48), mats.pcb);
+        pcb.position.set(0, PIPE_Y + 1.32, 0); g.add(pcb);
+        const chip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.24), mats.chip);
+        chip.position.set(-0.08, PIPE_Y + 1.37, 0); g.add(chip);
+        const lid = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.09, 0.76), mats.lid);
+        lid.position.set(0, PIPE_Y + 1.45, 0); lid.castShadow = true; g.add(lid);
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.03, 0.56, 10), mats.rubber);
+        ant.position.set(-0.32, PIPE_Y + 1.72, -0.2); g.add(ant);
+
+        nodeExplode.push({
+          stem, yStem: stem.position.y,
+          ring, yRing: ring.position.y,
+          box, yBox: box.position.y,
+          gasket, yGasket: gasket.position.y,
+          pcb, yPcb: pcb.position.y,
+          chip, yChip: chip.position.y,
+          lid, yLid: lid.position.y,
+          ant, yAnt: ant.position.y
+        });
+
+        // Conceptual wireless telemetry dot traveling upward from each antenna
+        const tDot = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), new THREE.MeshBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: 0.85 }));
+        tDot.position.set(x - 0.32, PIPE_Y + 2.1, -0.2);
+        twinGroup.add(tDot);
+        telemetryDots.push({ mesh: tDot, baseX: x - 0.32, phase: idx * 0.25 });
+      });
+
+      // Water Flow Particles
+      const fp = new Float32Array(FLOW_COUNT * 3);
+      const fc = new Float32Array(FLOW_COUNT * 3);
+      for (let i = 0; i < FLOW_COUNT; i++) {
+        const r = Math.sqrt(Math.random()) * (WATER_R - 0.04);
+        const th = Math.random() * Math.PI * 2;
+        fp[i * 3] = -7.6 + Math.random() * 14.8;
+        fp[i * 3 + 1] = PIPE_Y + Math.sin(th) * r;
+        fp[i * 3 + 2] = Math.cos(th) * r;
+        flowMeta.push({ r, th });
+        flowSpeeds.push(0.8 + Math.random() * 0.45);
+        fc[i * 3] = 0.45; fc[i * 3 + 1] = 0.92; fc[i * 3 + 2] = 1.0;
+      }
+      flowGeo = new THREE.BufferGeometry();
+      flowGeo.setAttribute('position', new THREE.BufferAttribute(fp, 3));
+      flowGeo.setAttribute('color', new THREE.BufferAttribute(fc, 3));
+      flowParticles = new THREE.Points(flowGeo, new THREE.PointsMaterial({ size: 0.2, map: dropletTex, vertexColors: true, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false }));
+      twinGroup.add(flowParticles);
+
+      // Leak Highlight & Spray Jet
+      leakGroup = new THREE.Group(); leakGroup.visible = false; twinGroup.add(leakGroup);
+      zoneGlow = new THREE.Mesh(new THREE.CylinderGeometry(PIPE_R + 0.16, PIPE_R + 0.16, 2.4, 28, 1, true), new THREE.MeshBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false }));
+      zoneGlow.rotation.z = Math.PI / 2; zoneGlow.position.set(0, PIPE_Y, 0); leakGroup.add(zoneGlow);
+      [-1.12, 1.12].forEach(dx => {
+        const br = new THREE.Mesh(new THREE.TorusGeometry(PIPE_R + 0.16, 0.035, 10, 28), new THREE.MeshBasicMaterial({ color: 0xfb7185 }));
+        br.rotation.y = Math.PI / 2; br.position.set(dx, PIPE_Y, 0); leakGroup.add(br);
+      });
+      const puddle = new THREE.Mesh(new THREE.CircleGeometry(1.1, 32), new THREE.MeshPhysicalMaterial({ color: 0x0284c7, transparent: true, opacity: 0.72, roughness: 0.06 }));
+      puddle.rotation.x = -Math.PI / 2; puddle.position.set(0, 0.02, 0.68); leakGroup.add(puddle);
+      for (let i = 0; i < 3; i++) {
+        const rr = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.23, 32), new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+        rr.rotation.x = -Math.PI / 2; rr.position.set(0, 0.03, 0.68); rr.userData = { p: i / 3 };
+        leakGroup.add(rr); puddleRipples.push(rr);
+      }
+
+      const sp = new Float32Array(SPRAY_COUNT * 3);
+      for (let i = 0; i < SPRAY_COUNT; i++) {
+        sp[i * 3] = 0; sp[i * 3 + 1] = PIPE_Y - 0.12; sp[i * 3 + 2] = PIPE_R;
+        sprayVel.push({ vx: (Math.random() - 0.5) * 0.8, vy: 0.6 + Math.random() * 1.1, vz: 1.1 + Math.random() * 0.9 });
+      }
+      sprayGeo = new THREE.BufferGeometry();
+      sprayGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+      leakGroup.add(new THREE.Points(sprayGeo, new THREE.PointsMaterial({ size: 0.19, map: dropletTex, color: 0xe0f2fe, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false })));
+
+      // Transient Amber Surge Wave
+      surgeRing = new THREE.Mesh(new THREE.TorusGeometry(PIPE_R + 0.22, 0.055, 14, 36), new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0 }));
+      surgeRing.rotation.y = Math.PI / 2; surgeRing.position.set(-7, PIPE_Y, 0); twinGroup.add(surgeRing);
+      surgeBand = new THREE.Mesh(new THREE.CylinderGeometry(PIPE_R + 0.1, PIPE_R + 0.1, 0.6, 28, 1, true), new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
+      surgeBand.rotation.z = Math.PI / 2; surgeBand.position.set(-7, PIPE_Y, 0); twinGroup.add(surgeBand);
+    }
+
+    function buildCityScene() {
+      // Underground soil cross-section block
+      citySoilGroup = new THREE.Group();
+      const soil = new THREE.Mesh(new THREE.BoxGeometry(19, 2.2, 10), new THREE.MeshStandardMaterial({ color: 0x3b2f26, roughness: 0.92, transparent: true, opacity: 0.52 }));
+      soil.position.set(0, -1.1, 0); citySoilGroup.add(soil);
+      const subSoil = new THREE.Mesh(new THREE.BoxGeometry(19, 1.0, 10), new THREE.MeshStandardMaterial({ color: 0x26201c, roughness: 0.95, transparent: true, opacity: 0.68 }));
+      subSoil.position.set(0, -2.6, 0); citySoilGroup.add(subSoil);
+      cityGroup.add(citySoilGroup);
+
+      // Transparent Asphalt Road surface
+      cityRoadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, transparent: true, opacity: 0.42 });
+      const road = new THREE.Mesh(new THREE.BoxGeometry(19, 0.14, 4.2), cityRoadMat);
+      road.position.set(0, 0.05, 0); cityGroup.add(road);
+
+      // Residential Buildings with rooftop tanks
+      const bSpecs = [
+        { x: -6.5, z: -3.2, h: 3.1, c: 0x334155 }, { x: -2.5, z: -3.4, h: 4.2, c: 0x475569 },
+        { x: 1.8, z: -3.3, h: 2.8, c: 0x3b4d61 }, { x: 6.0, z: -3.1, h: 3.6, c: 0x334155 }
+      ];
+      bSpecs.forEach(b => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(2.6, b.h, 2.1), new THREE.MeshStandardMaterial({ color: b.c, roughness: 0.68 }));
+        mesh.position.set(b.x, b.h / 2 + 0.1, b.z); cityGroup.add(mesh);
+        const rt = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.55, 16), new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.4 }));
+        rt.position.set(b.x + 0.6, b.h + 0.38, b.z); cityGroup.add(rt);
+      });
+
+      // Simple vehicles on road
+      [-4.2, 3.6].forEach((vx, idx) => {
+        const car = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.42, 0.62), new THREE.MeshStandardMaterial({ color: idx === 0 ? 0x38bdf8 : 0xfbbf24, roughness: 0.4 }));
+        car.position.set(vx, 0.33, idx === 0 ? 0.9 : -0.9); cityGroup.add(car);
+      });
+
+      // Underground Municipal Pipeline
+      cityPipeGroup = new THREE.Group();
+      const cPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 16.5, 24), new THREE.MeshPhysicalMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.72, roughness: 0.25 }));
+      cPipe.rotation.z = Math.PI / 2; cPipe.position.set(0, -1.0, 0); cityPipeGroup.add(cPipe);
+      cityGroup.add(cityPipeGroup);
+
+      // Sensor Nodes Underground
+      citySensorGroup = new THREE.Group();
+      NODE_X.forEach(x => {
+        const node = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.48, 20), mats.brass);
+        node.rotation.z = Math.PI / 2; node.position.set(x, -1.0, 0); citySensorGroup.add(node);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.5, 8), mats.steelLight);
+        pole.position.set(x, -0.2, 0); citySensorGroup.add(pole);
+      });
+      cityGroup.add(citySensorGroup);
+
+      // City Leak Saturation & Alert Zone
+      cityAlertGroup = new THREE.Group(); cityAlertGroup.visible = false;
+      cityPuddle = new THREE.Mesh(new THREE.SphereGeometry(1.25, 20, 14), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 }));
+      cityPuddle.scale.set(1.2, 0.55, 1.1); cityPuddle.position.set(0, -1.1, 0); cityAlertGroup.add(cityPuddle);
+      cityLeakJet = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.06, 10, 28), new THREE.MeshBasicMaterial({ color: 0xfb7185 }));
+      cityLeakJet.rotation.y = Math.PI / 2; cityLeakJet.position.set(0, -1.0, 0); cityAlertGroup.add(cityLeakJet);
+      cityGroup.add(cityAlertGroup);
+
+      // City Flow Markers
+      cityFlowGroup = new THREE.Group();
+      for (let i = 0; i < 10; i++) {
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+        dot.position.set(-7.5 + i * 1.6, -1.0, 0);
+        cityFlowGroup.add(dot);
+      }
+      cityGroup.add(cityFlowGroup);
+    }
+
+    function buildPins() {
+      ['A', 'B', 'C', 'D'].forEach(id => {
+        const el = document.createElement('button');
+        el.className = 'pin3d panel rounded-xl px-2 py-0.5 text-[10px] font-bold flex items-center gap-1';
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-teal-400" id="pdot-${id}"></span>Node ${id} <span class="opacity-70 font-normal tabular-nums" id="pval-${id}">20.0</span>`;
+        el.onclick = () => { setCamPreset('sensor', NODE_X[['A','B','C','D'].indexOf(id)]); };
+        labelsLayer.appendChild(el);
+        pinEls[id] = el;
+      });
+      leakPinEl = document.createElement('div');
+      leakPinEl.className = 'pin3d hidden rounded-xl px-2.5 py-1 text-[11px] font-bold bg-rose-500 text-white shadow-xl';
+      leakPinEl.textContent = 'Suspected Leak';
+      labelsLayer.appendChild(leakPinEl);
+    }
+
+    // Camera Orbit State
+    let targetSph = { theta: 0.18, phi: 1.15, radius: 19.5 };
+    let currSph = { ...targetSph };
+    let targetLook = new THREE.Vector3(1.8, 1.2, 0);
+    let currLook = targetLook.clone();
+
+    function setCamPreset(name, customX = null) {
+      const presets = {
+        complete: { t: 0.18, p: 1.15, r: 19.5, l: [1.8, 1.2, 0] },
+        front:    { t: 0.0,  p: 1.48, r: 19.0, l: [1.2, 1.35, 0] },
+        top:      { t: 0.0,  p: 0.25, r: 20.5, l: [1.5, 0.8, 0] },
+        cross:    { t: 0.05, p: 1.32, r: 12.2, l: [0.0, 1.4, 0] },
+        sensor:   { t: 0.48, p: 1.10, r: 5.8,  l: [customX !== null ? customX : -1.8, 2.1, 0] },
+        leak:     { t: 0.30, p: 1.18, r: 6.4,  l: [0.0, 1.0, 0.3] },
+        pump:     { t: 0.45, p: 1.18, r: 6.6,  l: [-7.6, 1.2, 0] }
+      };
+      const pr = presets[name] || presets.complete;
+      targetSph.theta = pr.t; targetSph.phi = pr.p; targetSph.radius = pr.r;
+      targetLook.set(pr.l[0], pr.l[1], pr.l[2]);
+      if (name === 'leak' && lastEval && lastEval.suspectedSegments.length) {
+        const seg = lastEval.suspectedSegments[0];
+        const mx = seg === 'A-B' ? -3.6 : seg === 'C-D' ? 3.6 : 0.0;
+        targetLook.x = mx;
+      }
+      document.querySelectorAll('.cam-btn').forEach(b => b.classList.toggle('active', b.dataset.cam === name));
+    }
+
+    function bindPointerControls() {
+      let drag = false, px = 0, py = 0;
+      viewport.addEventListener('pointerdown', e => { drag = true; px = e.clientX; py = e.clientY; });
+      window.addEventListener('pointermove', e => {
+        if (!drag) return;
+        targetSph.theta -= (e.clientX - px) * 0.006;
+        targetSph.phi = Math.max(0.22, Math.min(1.5, targetSph.phi - (e.clientY - py) * 0.005));
+        px = e.clientX; py = e.clientY;
+      });
+      window.addEventListener('pointerup', () => drag = false);
+      viewport.addEventListener('wheel', e => {
+        e.preventDefault();
+        targetSph.radius = Math.max(4.2, Math.min(28, targetSph.radius + e.deltaY * 0.012));
+      }, { passive: false });
+    }
+
+    // =====================================================================
+    // CHART.JS INITIALIZATION (Mode C)
+    // =====================================================================
+    let chFlow, chPress, chSpatial, chScore;
+    function initCharts() {
+      if (!window.Chart) return;
+      const baseOpt = {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        plugins: { legend: { labels: { color: '#94a3b8', font: { size: 10 } } } },
+        scales: {
+          x: { ticks: { color: '#94a3b8', font: { size: 9 } }, grid: { color: 'rgba(148,163,184,0.1)' } },
+          y: { ticks: { color: '#94a3b8', font: { size: 9 } }, grid: { color: 'rgba(148,163,184,0.12)' } }
+        }
+      };
+      chFlow = new Chart(document.getElementById('chart-flow-time'), {
+        type: 'line',
+        data: { labels: [], datasets: [
+          { label: 'Node A (L/min)', data: [], borderColor: '#38bdf8', borderWidth: 2, tension: 0.25, pointRadius: 0 },
+          { label: 'Node D (L/min)', data: [], borderColor: '#2dd4bf', borderWidth: 2, tension: 0.25, pointRadius: 0 }
+        ]},
+        options: baseOpt
+      });
+      chPress = new Chart(document.getElementById('chart-press-time'), {
+        type: 'line',
+        data: { labels: [], datasets: [
+          { label: 'Node A (bar)', data: [], borderColor: '#fbbf24', borderWidth: 2, tension: 0.25, pointRadius: 0 },
+          { label: 'Node D (bar)', data: [], borderColor: '#a78bfa', borderWidth: 2, tension: 0.25, pointRadius: 0 }
+        ]},
+        options: baseOpt
+      });
+      chSpatial = new Chart(document.getElementById('chart-spatial'), {
+        type: 'bar',
+        data: { labels: ['Node A', 'Node B', 'Node C', 'Node D'], datasets: [
+          { label: 'Flow (L/min)', data: [20, 20, 20, 20], backgroundColor: 'rgba(56,189,248,0.72)' },
+          { label: 'Pressure (bar × 5 scaled)', data: [16.5, 16.2, 15.9, 15.6], backgroundColor: 'rgba(45,212,191,0.72)' }
+        ]},
+        options: baseOpt
+      });
+      chScore = new Chart(document.getElementById('chart-score'), {
+        type: 'line',
+        data: { labels: [], datasets: [
+          { label: 'Anomaly Score (0–100)', data: [], borderColor: '#fb7185', borderWidth: 2, tension: 0.2, pointRadius: 0 },
+          { label: 'Est. Loss (L/min × 5)', data: [], borderColor: '#38bdf8', borderWidth: 1.5, borderDash: [4,3], pointRadius: 0 }
+        ]},
+        options: baseOpt
+      });
+    }
+
+    // =====================================================================
+    // UI POPULATORS
+    // =====================================================================
+    function buildStaticUI() {
+      // Hardware list
+      const hwList = document.getElementById('hw-list');
+      HW_COMPONENTS.forEach(c => {
+        const b = document.createElement('button');
+        b.className = 'hw-btn w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium subcard hover:border-teal-400/50 transition';
+        b.dataset.id = c.id; b.textContent = c.name;
+        b.onclick = () => selectHw(c.id);
+        hwList.appendChild(b);
+      });
+      selectHw('esp32');
+
+      // Fault Lab scenario buttons
+      const labBtns = [
+        ['normal', 'Normal'], ['smallBC', 'Small Leak B–C'], ['modBC', 'Moderate Leak B–C'],
+        ['majorBC', 'Major Rupture B–C'], ['leakAB', 'Leak A–B'], ['leakCD', 'Leak C–D'],
+        ['multi', 'Dual Leak A–B + C–D'], ['transient', 'Sudden Valve Closure'],
+        ['pump', 'Pump Fluctuation'], ['demand', 'Legit Demand (+5 L/m)'],
+        ['sensorStuck', 'Sensor Stuck (B)'], ['sensorDrift', 'Sensor Drift (B)'],
+        ['commLoss', 'Comm Loss (D)'], ['delay', 'Delayed Telemetry']
+      ];
+      const labWrap = document.getElementById('lab-scenarios');
+      labBtns.forEach(([k, label]) => {
+        const b = document.createElement('button');
+        b.className = 'px-2.5 py-1.5 rounded-xl text-[11px] font-semibold subcard hover:border-teal-400/60 transition';
+        b.textContent = label;
+        b.onclick = () => applyScenario(k);
+        labWrap.appendChild(b);
+      });
+
+      // Lifecycle steps
+      const lcWrap = document.getElementById('lc-steps');
+      LIFECYCLE_STAGES.forEach((s, i) => {
+        const d = document.createElement('div');
+        d.id = `lc-step-${i}`;
+        d.className = 'px-2 py-1 rounded-lg subcard opacity-65 flex items-center gap-2';
+        d.innerHTML = `<span class="font-bold">${i + 1}.</span><span>${s}</span>`;
+        lcWrap.appendChild(d);
+      });
+
+      // Judge Q&A
+      const qaWrap = document.getElementById('qa-list');
+      QA_ITEMS.forEach(([q, a]) => {
+        const d = document.createElement('div');
+        d.className = 'subcard rounded-xl p-3';
+        d.innerHTML = `<div class="font-bold text-teal-400 mb-1">${q}</div><p class="opacity-85 leading-relaxed">${a}</p>`;
+        qaWrap.appendChild(d);
+      });
+
+      updateBOM();
+    }
+
+    function selectHw(id) {
+      selectedHwId = id;
+      const c = HW_COMPONENTS.find(x => x.id === id) || HW_COMPONENTS[0];
+      document.querySelectorAll('.hw-btn').forEach(b => b.classList.toggle('border-teal-400/70', b.dataset.id === id));
+      document.getElementById('hw-detail').innerHTML = `
+        <div class="font-bold text-xs text-teal-400">${c.name}</div>
+        <div><strong>Role:</strong> ${c.role}</div>
+        <div><strong>Connection:</strong> ${c.conn}</div>
+        <div><strong>Data:</strong> ${c.data}</div>
+        <div><strong>Failure Mode:</strong> ${c.fail}</div>
+        <div><strong>Calibration:</strong> ${c.cal} · <strong>Maint:</strong> ${c.maint}</div>
+      `;
+    }
+
+    function updateBOM() {
+      const n = Math.max(4, Math.min(64, Number(document.getElementById('bom-nodes').value) || 4));
+      const items = [
+        ['ESP32 dev board + enclosure', 1200, n],
+        ['Inline flow sensor (turbine/basic)', 1800, n],
+        ['Pressure transducer (0–5 bar)', 1600, n],
+        ['Signal PCB, wiring & cable glands', 650, n],
+        ['Power supply / LiFePO4 module', 1100, n],
+        ['Local gateway & dashboard host', 4500, Math.ceil(n / 12)]
+      ];
+      let total = 0;
+      document.getElementById('bom-rows').innerHTML = items.map(([name, unit, qty]) => {
+        const sub = unit * qty; total += sub;
+        return `<div class="flex justify-between opacity-90"><span>${name} (×${qty})</span><span class="tabular-nums">₹${sub.toLocaleString('en-IN')}</span></div>`;
+      }).join('');
+      document.getElementById('bom-total').textContent = `₹${total.toLocaleString('en-IN')}`;
+    }
+
+    function applyScenario(key) {
+      sim.resetFaults();
+      engine.reset();
+      blindMode.active = false;
+      document.getElementById('blind-result').classList.add('hidden');
+      const mm = activeLeakMm;
+
+      if (key === 'leakAB') sim.injectLeak('A-B', mm);
+      else if (key === 'leakBC' || key === 'modBC') sim.injectLeak('B-C', mm);
+      else if (key === 'smallBC') sim.injectLeak('B-C', 3.0);
+      else if (key === 'majorBC') sim.injectLeak('B-C', 6.5);
+      else if (key === 'leakCD') sim.injectLeak('C-D', mm);
+      else if (key === 'multi') sim.injectMultiLeak({ 'A-B': 4.0, 'C-D': 4.0 });
+      else if (key === 'transient') sim.triggerValveTransient(3.5, 0.45);
+      else if (key === 'pump') sim.setPumpFluctuation(0.28);
+      else if (key === 'demand') sim.setAuthorizedDemand('B-C', 5.0);
+      else if (key === 'sensor' || key === 'sensorStuck') sim.injectSensorFault('B', 'stuck');
+      else if (key === 'sensorDrift') sim.injectSensorFault('B', 'drift');
+      else if (key === 'commLoss') sim.setCommLoss('D');
+      else if (key === 'delay') { sim.setTelemetryDelay(2.0); sim.injectLeak('C-D', 4.5); }
+
+      document.querySelectorAll('.quick-btn').forEach(b => b.classList.toggle('active', b.dataset.quick === key));
+    }
+
+    function setMode(m) {
+      appMode = m;
+      document.querySelectorAll('.mode-pill').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+      document.getElementById('command-overlay').classList.toggle('hidden', m !== 'command');
+      document.getElementById('right-rail').classList.toggle('hidden-ui', m === 'command');
+      document.getElementById('bottom-bar').classList.toggle('hidden-ui', m === 'command');
+      document.getElementById('left-rail').classList.toggle('hidden-ui', m === 'command');
+      document.getElementById('twin-controls').classList.toggle('hidden', m !== 'twin');
+      document.getElementById('city-controls').classList.toggle('hidden', m !== 'city');
+      labelsLayer.style.display = m === 'command' ? 'none' : 'block';
+      if (webglOk) {
+        twinGroup.visible = m !== 'city';
+        cityGroup.visible = m === 'city';
+      }
+      if (m === 'city') setCamPreset('complete');
+    }
+
+    // =====================================================================
+    // UI SYNC FROM LIVE SIMULATION + INTELLIGENCE ENGINE
+    // =====================================================================
+    function syncUI(out, ev) {
+      const nA = out.telemetry.packets[0], nD = out.telemetry.packets[3];
+      const flowA = nA && nA.flowLpm !== null ? nA.flowLpm : 0;
+      const flowD = nD && nD.flowLpm !== null ? nD.flowLpm : 0;
+      const pressA = nA && nA.pressureBar !== null ? nA.pressureBar : 0;
+
+      // Color tone by state
+      let tone = 'teal';
+      if (ev.status === I.STATES.PERSISTENT) tone = 'coral';
+      else if (ev.status === I.STATES.TRANSIENT || ev.status === I.STATES.SUSPECTED || ev.status === I.STATES.SENSOR_FAULT) tone = 'amber';
+      else if (ev.status === I.STATES.INSUFFICIENT) tone = 'coral';
+
+      const card = document.getElementById('eng-status-card');
+      const dot = document.getElementById('eng-dot');
+      card.className = tone === 'coral'
+        ? 'rounded-xl p-2.5 border border-rose-400/50 bg-rose-500/15 flex items-center justify-between gap-2'
+        : tone === 'amber'
+          ? 'rounded-xl p-2.5 border border-amber-400/50 bg-amber-500/15 flex items-center justify-between gap-2'
+          : 'rounded-xl p-2.5 border border-teal-400/35 bg-teal-500/10 flex items-center justify-between gap-2';
+      dot.className = `w-2 h-2 rounded-full pulse-dot ${tone === 'coral' ? 'bg-rose-400' : tone === 'amber' ? 'bg-amber-400' : 'bg-teal-400'}`;
+
+      document.getElementById('eng-status').textContent = ev.status;
+      document.getElementById('eng-seg').textContent = ev.suspectedSegments.length ? ev.suspectedSegments.join(', ') : 'None';
+      document.getElementById('kpi-inflow').textContent = flowA.toFixed(1);
+      document.getElementById('kpi-inpress').textContent = pressA.toFixed(2);
+      document.getElementById('kpi-loss').textContent = ev.estimatedLossLpm.toFixed(1);
+      document.getElementById('kpi-score').textContent = `${ev.anomalyScore} / 100`;
+      const sb = document.getElementById('score-bar');
+      sb.style.width = `${ev.anomalyScore}%`;
+      sb.className = `h-full transition-all duration-200 ${ev.anomalyScore >= 55 ? 'bg-rose-500' : ev.anomalyScore >= 25 ? 'bg-amber-400' : 'bg-teal-400'}`;
+
+      document.getElementById('eng-evidence').innerHTML = ev.evidence.map(e => `<li>${e}</li>`).join('');
+      document.getElementById('eng-action').textContent = ev.recommendation;
+
+      // Mini Node Grid + 3D LEDs + Pins
+      const mg = document.getElementById('node-mini-grid');
+      mg.innerHTML = out.telemetry.packets.map((p, idx) => {
+        const bad = !p.connected || p.sensorStatus !== 'NOMINAL';
+        const isAlert = ev.suspectedSegments.some(s => s.includes(p.nodeId)) && ev.status === I.STATES.PERSISTENT;
+        const hex = bad ? 0xfbbf24 : isAlert ? 0xfb7185 : 0x2dd4bf;
+        if (nodeLeds[idx]) { nodeLeds[idx].color.setHex(hex); nodeLeds[idx].emissive.setHex(hex); }
+        const pdot = document.getElementById(`pdot-${p.nodeId}`);
+        const pval = document.getElementById(`pval-${p.nodeId}`);
+        if (pdot) pdot.className = `w-1.5 h-1.5 rounded-full ${bad ? 'bg-amber-400' : isAlert ? 'bg-rose-400' : 'bg-teal-400'}`;
+        if (pval) pval.textContent = p.flowLpm !== null ? `${p.flowLpm.toFixed(1)} L/m` : 'ERR';
+        return `<div class="subcard rounded-xl p-2 text-[10px]">
+          <div class="flex justify-between font-bold"><span>Node ${p.nodeId}</span><span class="${bad ? 'text-amber-400' : 'text-teal-400'}">${p.sensorStatus}</span></div>
+          <div class="flex justify-between opacity-80 tabular-nums mt-0.5"><span>${p.flowLpm !== null ? p.flowLpm.toFixed(1) + ' L/m' : '—'}</span><span>${p.pressureBar !== null ? p.pressureBar.toFixed(2) + ' bar' : '—'}</span></div>
+        </div>`;
+      }).join('');
+
+      // Blind Test resolution check
+      if (blindMode.active && ev.status === I.STATES.PERSISTENT && ev.suspectedSegments.length > 0) {
+        const pred = ev.suspectedSegments[0];
+        const actual = blindMode.actualSeg;
+        const trueL = out.truth.totalTrueLeakLpm;
+        const estL = ev.estimatedLossLpm;
+        const err = Math.abs(estL - trueL);
+        const match = pred === actual;
+        const box = document.getElementById('blind-result');
+        box.classList.remove('hidden');
+        box.innerHTML = `<div class="font-bold mb-1 ${match ? 'text-teal-400' : 'text-rose-400'}">${match ? '✓ Blind Test MATCHED!' : '✕ Mismatch'}</div>
+          <div>Actual injected fault: <strong>${actual}</strong> · Predicted: <strong>${pred}</strong> · Detection time: <strong>${(out.timestampS - blindMode.startedAt).toFixed(1)}s</strong></div>
+          <div>Ground-truth leak: <strong>${trueL.toFixed(2)} L/min</strong> · Estimated: <strong>${estL.toFixed(2)} L/min</strong> · Error: <strong>${err.toFixed(2)} L/min</strong></div>`;
+        blindMode.active = false;
+      }
+
+      // Lifecycle stage index
+      let stage = 0;
+      const gt = sim.getGroundTruth();
+      if (Object.values(gt.isolated).some(Boolean)) stage = 7;
+      else if (ev.status === I.STATES.RECOVERY) stage = 9;
+      else if (ev.status === I.STATES.PERSISTENT) stage = 5;
+      else if (ev.status === I.STATES.SUSPECTED) stage = 3;
+      else if (gt.activeLeaks.length > 0) stage = 1;
+      document.getElementById('lc-stage-num').textContent = `Stage ${stage + 1} / 11`;
+      document.getElementById('lc-stage-name').textContent = LIFECYCLE_STAGES[stage];
+      LIFECYCLE_STAGES.forEach((_, i) => {
+        const el = document.getElementById(`lc-step-${i}`);
+        if (el) el.className = `px-2 py-1 rounded-lg subcard flex items-center gap-2 ${i === stage ? 'border-teal-400/70 bg-teal-500/15 font-bold opacity-100' : i < stage ? 'opacity-80' : 'opacity-45'}`;
+      });
+      document.getElementById('lc-timeline').innerHTML = ev.incidents.map(inc =>
+        `<div class="border-l-2 border-teal-400/50 pl-2"><strong>t=${inc.timestampS.toFixed(1)}s:</strong> ${inc.to} (${inc.segment})</div>`
+      ).join('') || '<div class="opacity-60">No status transitions yet.</div>';
+
+      // Command Centre KPIs
+      document.getElementById('cc-health').textContent = ev.status;
+      document.getElementById('cc-flow').textContent = `${flowA.toFixed(1)} / ${flowD.toFixed(1)} L/m`;
+      document.getElementById('cc-loss').textContent = `${ev.estimatedLossLpm.toFixed(2)} L/min`;
+      document.getElementById('cc-seg').textContent = ev.suspectedSegments.join(', ') || 'None';
+      document.getElementById('cc-conn').textContent = `${ev.validCount}/4 · ${ev.latencyS.toFixed(1)}s`;
+      document.getElementById('cc-priority').textContent = `${ev.priorityScore} / 100`;
+      document.getElementById('cc-incidents').innerHTML = ev.incidents.map(inc =>
+        `<div class="subcard rounded-xl px-3 py-2 flex justify-between gap-2"><span><strong>t=${inc.timestampS.toFixed(1)}s</strong> · ${inc.from} → <strong class="text-teal-400">${inc.to}</strong> (${inc.segment})</span><span class="opacity-70">${inc.note}</span></div>`
+      ).join('') || '<div class="opacity-60">Baseline steady operation—no incidents logged.</div>';
+
+      // Impact Calculator
+      const tariff = Number(document.getElementById('imp-tariff').value) || 45;
+      document.getElementById('imp-tariff-lbl').textContent = `₹${tariff} / 1,000 L`;
+      const lossRate = ev.estimatedLossLpm > 0.2 ? ev.estimatedLossLpm : out.truth.totalTrueLeakLpm;
+      const perHr = lossRate * 60, perDay = lossRate * 1440, perYr = perDay * 365;
+      document.getElementById('imp-hr').textContent = `${Math.round(perHr).toLocaleString('en-IN')} L`;
+      document.getElementById('imp-day').textContent = `${Math.round(perDay).toLocaleString('en-IN')} L`;
+      document.getElementById('imp-yr').textContent = `${Math.round(perYr).toLocaleString('en-IN')} L`;
+      document.getElementById('imp-cost').textContent = `₹${Math.round((perYr / 1000) * tariff).toLocaleString('en-IN')}`;
+      document.getElementById('imp-tanks').textContent = `${(perDay / 1000).toFixed(1)} tanks/day`;
+      document.getElementById('imp-cum-lbl').textContent = `${out.truth.cumulativeLossL.toFixed(1)} L`;
+      document.getElementById('imp-tank-fill').style.height = `${Math.min(100, Math.max(2, (out.truth.cumulativeLossL / 100) * 100))}%`;
+
+      // Update charts
+      chartHist.t.push(`${out.timestampS.toFixed(0)}s`);
+      chartHist.flowA.push(flowA); chartHist.flowD.push(flowD);
+      chartHist.pressA.push(pressA); chartHist.pressD.push(nD && nD.pressureBar !== null ? nD.pressureBar : 0);
+      chartHist.score.push(ev.anomalyScore); chartHist.loss.push(ev.estimatedLossLpm * 5);
+      if (chartHist.t.length > 36) { Object.values(chartHist).forEach(arr => arr.shift()); }
+
+      if (chFlow) {
+        chFlow.data.labels = chartHist.t; chFlow.data.datasets[0].data = chartHist.flowA; chFlow.data.datasets[1].data = chartHist.flowD; chFlow.update();
+        chPress.data.labels = chartHist.t; chPress.data.datasets[0].data = chartHist.pressA; chPress.data.datasets[1].data = chartHist.pressD; chPress.update();
+        chSpatial.data.datasets[0].data = out.telemetry.packets.map(p => p.flowLpm || 0);
+        chSpatial.data.datasets[1].data = out.telemetry.packets.map(p => (p.pressureBar || 0) * 5); chSpatial.update();
+        chScore.data.labels = chartHist.t; chScore.data.datasets[0].data = chartHist.score; chScore.data.datasets[1].data = chartHist.loss; chScore.update();
+      }
+
+      // 2D Schematic Fallback Sync
+      render2DFallback(out, ev);
+
+      // Update 3D Pressure Heatmap & Leak Visibility
+      if (webglOk) {
+        waterCores.forEach((mesh, i) => {
+          const pNorm = Math.max(0, Math.min(1, (out.truth.nodes[i].pressureBar - 1.5) / 2.5));
+          if (showHeatmap) {
+            const col = new THREE.Color().setHSL(0.52 + (1 - pNorm) * 0.14, 0.85, 0.42 + pNorm * 0.14);
+            mesh.material.color.copy(col); mesh.material.emissive.copy(col);
+          } else {
+            mesh.material.color.setHex(0x0ea5e9); mesh.material.emissive.setHex(0x0284c7);
+          }
+        });
+        const leakSeg = gt.activeLeaks[0] || null;
+        if (leakSeg) {
+          const lx = leakSeg === 'A-B' ? -3.6 : leakSeg === 'C-D' ? 3.6 : 0.0;
+          leakGroup.visible = true; leakGroup.position.x = lx;
+          cityAlertGroup.visible = cityLayers.alerts; cityAlertGroup.position.x = lx;
+          leakPinEl.classList.remove('hidden');
+          leakPinEl.textContent = ev.suspectedSegments.length ? `Suspected: ${ev.suspectedSegments.join(', ')}` : 'Hidden Leak Active';
+        } else {
+          leakGroup.visible = false; cityAlertGroup.visible = false; leakPinEl.classList.add('hidden');
+        }
+      }
+    }
+
+    function render2DFallback(out, ev) {
+      document.getElementById('fb-status').textContent = ev.status;
+      const xs = [110, 300, 490, 680];
+      const svg = document.getElementById('schematic-svg');
+      const segs = ['A-B', 'B-C', 'C-D'].map((s, i) => {
+        const hit = ev.suspectedSegments.includes(s);
+        return `<rect x="${xs[i]}" y="110" width="190" height="28" fill="${hit ? '#fb7185' : '#0ea5e9'}" opacity="${hit ? '0.85' : '0.45'}" rx="6"/>
+                <text x="${xs[i] + 95}" y="100" text-anchor="middle" fill="${hit ? '#fb7185' : '#94a3b8'}" font-size="11" font-weight="700">${s}${hit ? ' ALERT' : ''}</text>`;
+      }).join('');
+      const nodes = out.telemetry.packets.map((p, i) => `
+        <circle cx="${xs[i]}" cy="124" r="24" fill="#0f2533" stroke="#2dd4bf" stroke-width="3"/>
+        <text x="${xs[i]}" y="128" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">${p.nodeId}</text>
+        <text x="${xs[i]}" y="176" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="600">${p.flowLpm !== null ? p.flowLpm.toFixed(1) + ' L/m' : 'ERR'}</text>
+        <text x="${xs[i]}" y="196" text-anchor="middle" fill="#2dd4bf" font-size="12">${p.pressureBar !== null ? p.pressureBar.toFixed(2) + ' bar' : '—'}</text>
+      `).join('');
+      svg.innerHTML = segs + nodes;
+    }
+
+    // =====================================================================
+    // VALIDATION BENCHMARK RUNNER UI
+    // =====================================================================
+    function runAndRenderValidation() {
+      const sum = V.runValidationSuite({
+        flowThresholdLpm: Number(document.getElementById('sl-thresh').value) || 1.25,
+        persistenceWindowS: Number(document.getElementById('sl-persist').value) || 3.0
+      });
+      const cards = [
+        ['Passed', `${sum.passedCount}/${sum.totalTests}`],
+        ['Detection', `${sum.detectionRatePct}%`],
+        ['False Pos', `${sum.falsePositiveRatePct}%`],
+        ['False Neg', `${sum.falseNegativeRatePct}%`],
+        ['Localized', `${sum.localizationAccuracyPct}%`],
+        ['Avg Latency', `${sum.avgLatencyS}s`],
+        ['Avg Error', `${sum.avgAbsErrorLpm} L/m`]
+      ];
+      document.getElementById('val-metrics').innerHTML = cards.map(([k, v]) =>
+        `<div class="panel rounded-2xl p-2.5 text-center"><div class="text-[9px] uppercase opacity-65">${k}</div><div class="text-sm font-bold text-teal-400 mt-0.5 tabular-nums">${v}</div></div>`
+      ).join('');
+      document.getElementById('val-table-body').innerHTML = sum.results.map(r => `
+        <tr class="border-b border-slate-500/15">
+          <td class="py-1.5 pr-3 font-medium">${r.name}</td>
+          <td class="py-1.5 pr-3 opacity-80">${r.expected}</td>
+          <td class="py-1.5 pr-3 opacity-90">${r.predicted}</td>
+          <td class="py-1.5 pr-3 tabular-nums">${r.trueLossLpm}</td>
+          <td class="py-1.5 pr-3 tabular-nums">${r.estLossLpm}</td>
+          <td class="py-1.5 pr-3 tabular-nums">${r.latencyS !== null ? r.latencyS + 's' : '—'}</td>
+          <td class="py-1.5 font-bold ${r.passed ? 'text-teal-400' : 'text-rose-400'}">${r.passed ? 'PASS' : 'FAIL'}</td>
+        </tr>`).join('');
+    }
+
+    // =====================================================================
+    // JUDGE GUIDED PRESENTATION MODE
+    // =====================================================================
+    function startJudgeDemo() {
+      judgeActive = true; judgePaused = false; judgeChapterIdx = 0; judgeElapsed = 0;
+      document.getElementById('intro-overlay').classList.add('hidden');
+      document.getElementById('judge-bar').classList.remove('hidden');
+      applyJudgeChapter(0);
+    }
+    function applyJudgeChapter(idx) {
+      judgeChapterIdx = Math.max(0, Math.min(JUDGE_CHAPTERS.length - 1, idx));
+      judgeElapsed = 0;
+      const ch = JUDGE_CHAPTERS[judgeChapterIdx];
+      document.getElementById('judge-chapter-time').textContent = ch.time;
+      document.getElementById('judge-chapter-title').textContent = ch.title;
+      document.getElementById('judge-subtitle').textContent = ch.text;
+      setMode(ch.mode);
+      applyScenario(ch.setup);
+      setCamPreset(ch.cam);
+      isExploded = Boolean(ch.explode);
+      document.getElementById('btn-explode').classList.toggle('active', isExploded);
+      if (judgeVoice && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(ch.text));
+      }
+    }
+
+    // =====================================================================
+    // EVENT BINDINGS
+    // =====================================================================
+    document.querySelectorAll('.mode-pill').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+    document.querySelectorAll('.cam-btn').forEach(b => b.onclick = () => setCamPreset(b.dataset.cam));
+    document.querySelectorAll('.quick-btn').forEach(b => b.onclick = () => applyScenario(b.dataset.quick));
+
+    document.querySelectorAll('.rtab').forEach(b => b.onclick = () => {
+      document.querySelectorAll('.rtab').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      ['engine', 'hardware', 'lifecycle'].forEach(k => {
+        document.getElementById(`rview-${k}`).classList.toggle('hidden', b.dataset.rtab !== k);
+        if (b.dataset.rtab === k && k !== 'engine') document.getElementById(`rview-${k}`).classList.add('flex');
+      });
+    });
+
+    document.querySelectorAll('[data-ctab]').forEach(b => b.onclick = () => {
+      document.querySelectorAll('[data-ctab]').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      ['dashboard', 'faultlab', 'impact', 'validation', 'scale', 'qa'].forEach(k => {
+        const el = document.getElementById(`cview-${k}`);
+        el.classList.toggle('hidden', b.dataset.ctab !== k);
+        if (b.dataset.ctab === k && ['faultlab', 'impact', 'scale', 'qa'].includes(k)) el.classList.add('grid');
+      });
+    });
+
+    document.querySelectorAll('.layer-btn').forEach(b => b.onclick = () => {
+      const k = b.dataset.layer; cityLayers[k] = !cityLayers[k];
+      b.classList.toggle('active', cityLayers[k]);
+      if (cityRoadMat && k === 'road') cityRoadMat.opacity = cityLayers.road ? 0.42 : 0.96;
+      if (citySoilGroup && k === 'soil') citySoilGroup.visible = cityLayers.soil;
+      if (cityPipeGroup && k === 'pipes') cityPipeGroup.visible = cityLayers.pipes;
+      if (cityFlowGroup && k === 'flow') cityFlowGroup.visible = cityLayers.flow;
+      if (citySensorGroup && k === 'sensors') citySensorGroup.visible = cityLayers.sensors;
+      if (cityAlertGroup && k === 'alerts') cityAlertGroup.visible = cityLayers.alerts && sim.getGroundTruth().activeLeaks.length > 0;
+    });
+
+    document.getElementById('btn-explode').onclick = function () { isExploded = !isExploded; this.classList.toggle('active', isExploded); };
+    document.getElementById('btn-cutaway').onclick = function () {
+      isCutaway = !isCutaway; this.classList.toggle('active', isCutaway);
+      pipeShells.forEach(s => s.material = isCutaway ? mats.acrylic.clone() : mats.solidPipe.clone());
+    };
+    document.getElementById('btn-heatmap').onclick = function () { showHeatmap = !showHeatmap; this.classList.toggle('active', showHeatmap); };
+    document.getElementById('btn-pause').onclick = function () { simRunning = !simRunning; this.classList.toggle('active', simRunning); this.textContent = simRunning ? 'Live' : 'Paused'; };
+    document.getElementById('btn-reset-all').onclick = () => { sim.reset(42); engine.reset(); Object.values(chartHist).forEach(a => a.length = 0); setCamPreset('complete'); };
+    document.getElementById('btn-theme').onclick = function () {
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
+      this.textContent = isDark ? 'Dark' : 'Light';
+      if (scene) scene.fog.color.setHex(isDark ? 0xeaf2f6 : 0x061219);
+    };
+    document.getElementById('btn-2d').onclick = function () {
+      is2DFallback = !is2DFallback; this.classList.toggle('active', is2DFallback);
+      document.getElementById('fallback-2d').classList.toggle('hidden', !is2DFallback);
+    };
+
+    // Intro controls
+    document.getElementById('btn-intro-live').onclick = () => { document.getElementById('intro-overlay').classList.add('hidden'); setMode('twin'); };
+    document.getElementById('btn-intro-skip').onclick = () => { document.getElementById('intro-overlay').classList.add('hidden'); setMode('twin'); };
+    document.getElementById('btn-intro-tour').onclick = () => {
+      document.getElementById('intro-overlay').classList.add('hidden');
+      setMode('city'); applyScenario('leakBC'); targetSph.radius = 20; targetSph.phi = 0.85;
+      setTimeout(() => { if (appMode === 'city') { targetSph.phi = 1.26; targetSph.radius = 12.5; } }, 400);
+    };
+
+    // Judge demo controls
+    document.getElementById('btn-judge-demo').onclick = startJudgeDemo;
+    document.getElementById('btn-judge-exit').onclick = () => { judgeActive = false; document.getElementById('judge-bar').classList.add('hidden'); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); };
+    document.getElementById('btn-judge-prev').onclick = () => applyJudgeChapter(judgeChapterIdx - 1);
+    document.getElementById('btn-judge-next').onclick = () => applyJudgeChapter(judgeChapterIdx + 1);
+    document.getElementById('btn-judge-play').onclick = function () { judgePaused = !judgePaused; this.textContent = judgePaused ? 'Play' : 'Pause'; };
+    document.getElementById('btn-judge-voice').onclick = function () { judgeVoice = !judgeVoice; this.classList.toggle('active', judgeVoice); this.textContent = judgeVoice ? 'Voice On' : 'Voice Off'; };
+
+    // Fault Lab sliders
+    document.getElementById('sl-mm').oninput = e => { activeLeakMm = Number(e.target.value); document.getElementById('val-mm').textContent = `${activeLeakMm.toFixed(1)} mm`; const gt = sim.getGroundTruth(); if (gt.activeLeaks.length) sim.injectLeak(gt.activeLeaks[0], activeLeakMm); };
+    document.getElementById('sl-pbar').oninput = e => { const v = Number(e.target.value); document.getElementById('val-pbar').textContent = `${v.toFixed(2)} bar`; sim.setConfig({ supplyPressureBar: v }); };
+    document.getElementById('sl-dem').oninput = e => { const v = Number(e.target.value); document.getElementById('val-dem').textContent = `${v.toFixed(1)} L/min`; sim.setAuthorizedDemand('B-C', v); };
+    document.getElementById('sl-noise').oninput = e => { const v = Number(e.target.value); document.getElementById('val-noise').textContent = `${v.toFixed(1)}%`; sim.setConfig({ sensorNoiseFlowPct: v }); };
+    document.getElementById('sl-thresh').oninput = e => { const v = Number(e.target.value); document.getElementById('val-thresh').textContent = `${v.toFixed(2)} L/min`; engine.setOptions({ flowThresholdLpm: v }); };
+    document.getElementById('sl-persist').oninput = e => { const v = Number(e.target.value); document.getElementById('val-persist').textContent = `${v.toFixed(1)} s`; engine.setOptions({ persistenceWindowS: v }); };
+    document.getElementById('sl-speed').oninput = e => { simSpeed = Number(e.target.value); document.getElementById('val-speed').textContent = `${simSpeed.toFixed(2)}×`; };
+
+    // Blind test
+    document.getElementById('btn-blind-test').onclick = () => {
+      const segs = ['A-B', 'B-C', 'C-D'];
+      const chosen = segs[Math.floor(Math.random() * segs.length)];
+      sim.resetFaults(); engine.reset();
+      sim.injectLeak(chosen, 4.0 + Math.random() * 2.0);
+      blindMode = { active: true, actualSeg: chosen, startedAt: sim.timeS };
+      const box = document.getElementById('blind-result');
+      box.classList.remove('hidden');
+      box.innerHTML = '<strong class="text-violet-400">Blind Test running...</strong> A hidden leak was injected. Wait ~3–5s for the independent engine to localize it.';
+    };
+
+    // Lifecycle controls
+    document.getElementById('btn-isolate').onclick = () => {
+      const seg = (lastEval && lastEval.suspectedSegments[0]) || sim.getGroundTruth().activeLeaks[0] || 'B-C';
+      sim.isolateSegment(seg, true);
+    };
+    document.getElementById('btn-repair').onclick = () => {
+      ['A-B', 'B-C', 'C-D'].forEach(s => sim.repairSegment(s));
+    };
+
+    document.getElementById('btn-run-val').onclick = runAndRenderValidation;
+    document.getElementById('bom-nodes').oninput = updateBOM;
+    document.getElementById('imp-tariff').oninput = () => { if (lastOut && lastEval) syncUI(lastOut, lastEval); };
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', e => {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.code === 'Space') { e.preventDefault(); document.getElementById('btn-pause').click(); }
+      else if (e.key.toLowerCase() === 'r') document.getElementById('btn-reset-all').click();
+      else if (e.key === 'ArrowRight' && judgeActive) applyJudgeChapter(judgeChapterIdx + 1);
+      else if (e.key === 'ArrowLeft' && judgeActive) applyJudgeChapter(judgeChapterIdx - 1);
+    });
+
+    window.addEventListener('resize', () => {
+      if (!webglOk) return;
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =====================================================================
+    // BOOT & MAIN LOOP
+    // =====================================================================
+    initThree();
+    initCharts();
+    buildStaticUI();
+    runAndRenderValidation();
+
+    // Warm up initial state
+    lastOut = sim.step(0.5);
+    lastEval = engine.evaluate(lastOut.telemetry);
+    syncUI(lastOut, lastEval);
+
+    let lastSimTick = 0;
+    const clock = new THREE.Clock();
+
+    function loop() {
+      requestAnimationFrame(loop);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const now = clock.elapsedTime;
+
+      // Simulation step (~2 Hz scaled by simSpeed)
+      if (simRunning && (now - lastSimTick) >= (0.5 / simSpeed)) {
+        lastSimTick = now;
+        lastOut = sim.step(0.5);
+        lastEval = engine.evaluate(lastOut.telemetry);
+        syncUI(lastOut, lastEval);
+      }
+
+      // Guided judge chapter timer
+      if (judgeActive && !judgePaused) {
+        judgeElapsed += dt;
+        const ch = JUDGE_CHAPTERS[judgeChapterIdx];
+        document.getElementById('judge-progress').style.width = `${Math.min(100, (judgeElapsed / ch.dur) * 100)}%`;
+        if (judgeElapsed >= ch.dur && judgeChapterIdx < JUDGE_CHAPTERS.length - 1) {
+          applyJudgeChapter(judgeChapterIdx + 1);
+        }
+      }
+
+      if (!webglOk || appMode === 'command') return;
+
+      // Smooth orbit damping
+      currSph.theta += (targetSph.theta - currSph.theta) * 0.08;
+      currSph.phi += (targetSph.phi - currSph.phi) * 0.08;
+      currSph.radius += (targetSph.radius - currSph.radius) * 0.08;
+      currLook.lerp(targetLook, 0.08);
+      camera.position.set(
+        currLook.x + currSph.radius * Math.sin(currSph.phi) * Math.sin(currSph.theta),
+        currLook.y + currSph.radius * Math.cos(currSph.phi),
+        currLook.z + currSph.radius * Math.sin(currSph.phi) * Math.cos(currSph.theta)
+      );
+      camera.lookAt(currLook);
+
+      // Exploded Hardware Animation
+      explodeT += ((isExploded ? 1 : 0) - explodeT) * 0.09;
+      nodeExplode.forEach(p => {
+        p.stem.position.y = p.yStem + explodeT * 0.22;
+        p.ring.position.y = p.yRing + explodeT * 0.44;
+        p.box.position.y = p.yBox + explodeT * 0.65;
+        p.gasket.position.y = p.yGasket + explodeT * 1.15;
+        p.pcb.position.y = p.yPcb + explodeT * 0.92;
+        p.chip.position.y = p.yChip + explodeT * 0.95;
+        p.lid.position.y = p.yLid + explodeT * 1.48;
+        p.ant.position.y = p.yAnt + explodeT * 1.48;
+      });
+
+      // Telemetry packets floating up from antennas
+      telemetryDots.forEach(td => {
+        td.phase = (td.phase + dt * 0.55) % 1;
+        td.mesh.position.y = PIPE_Y + 2.0 + explodeT * 1.4 + td.phase * 1.6;
+        td.mesh.material.opacity = Math.sin(td.phase * Math.PI) * 0.85;
+      });
+
+      // Flow particles driven by true velocity
+      if (lastOut) {
+        const fp = flowGeo.attributes.position.array;
+        for (let i = 0; i < FLOW_COUNT; i++) {
+          const x = fp[i * 3];
+          const seg = x < -1.8 ? 'A-B' : x < 1.8 ? 'B-C' : 'C-D';
+          const vMs = lastOut.truth.segmentVelocityMs[seg] || 0;
+          fp[i * 3] += flowSpeeds[i] * (vMs * 21.0) * (simRunning ? dt : 0);
+          if (fp[i * 3] > 7.3) fp[i * 3] = -7.6;
+        }
+        flowGeo.attributes.position.needsUpdate = true;
+
+        // City flow markers
+        cityFlowGroup.children.forEach(dot => {
+          dot.position.x += (simRunning ? 2.4 * dt : 0);
+          if (dot.position.x > 7.8) dot.position.x = -7.8;
+        });
+
+        // Spray jet particles
+        if (leakGroup.visible) {
+          const sp = sprayGeo.attributes.position.array;
+          for (let i = 0; i < SPRAY_COUNT; i++) {
+            const v = sprayVel[i];
+            sp[i * 3] += v.vx * (simRunning ? dt : 0);
+            sp[i * 3 + 1] += v.vy * (simRunning ? dt : 0);
+            sp[i * 3 + 2] += v.vz * (simRunning ? dt : 0);
+            v.vy -= 4.8 * (simRunning ? dt : 0);
+            if (sp[i * 3 + 1] < 0.03) {
+              sp[i * 3] = (Math.random() - 0.5) * 0.1;
+              sp[i * 3 + 1] = PIPE_Y - 0.12;
+              sp[i * 3 + 2] = PIPE_R;
+              v.vx = (Math.random() - 0.5) * 0.8; v.vy = 0.6 + Math.random() * 1.1; v.vz = 1.1 + Math.random() * 0.9;
+            }
+          }
+          sprayGeo.attributes.position.needsUpdate = true;
+          puddleRipples.forEach(r => {
+            r.userData.p = (r.userData.p + dt * 0.7) % 1;
+            const s = 0.5 + r.userData.p * 3.6;
+            r.scale.set(s, s, 1); r.material.opacity = (1 - r.userData.p) * 0.55;
+          });
+          cityPuddle.scale.set(1.2 + Math.sin(now * 2) * 0.1, 0.55, 1.1 + Math.sin(now * 2) * 0.1);
+        }
+
+        // Transient wave ring
+        if (lastOut.truth.activeTransient) {
+          const tx = -7 + ((now * 5.2) % 14);
+          surgeRing.position.x = tx; surgeBand.position.x = tx;
+          surgeRing.material.opacity = 0.88; surgeBand.material.opacity = 0.24;
+        } else {
+          surgeRing.material.opacity = 0; surgeBand.material.opacity = 0;
+        }
+      }
+
+      renderer.render(scene, camera);
+
+      // Update projected 3D pin labels
+      const project = v => {
+        const p = v.clone().project(camera);
+        return { x: (p.x * 0.5 + 0.5) * window.innerWidth, y: (-p.y * 0.5 + 0.5) * window.innerHeight, ok: p.z < 1 };
+      };
+      ['A', 'B', 'C', 'D'].forEach((id, i) => {
+        const y = appMode === 'city' ? 0.85 : (PIPE_Y + 2.15 + explodeT * 1.45);
+        const pr = project(new THREE.Vector3(NODE_X[i], y, 0));
+        const el = pinEls[id];
+        el.style.left = `${pr.x}px`; el.style.top = `${pr.y}px`; el.style.opacity = pr.ok ? '1' : '0';
+      });
+      if (leakGroup.visible) {
+        const lp = project(new THREE.Vector3(leakGroup.position.x, appMode === 'city' ? 0.35 : PIPE_Y + 0.85, 0));
+        leakPinEl.style.left = `${lp.x}px`; leakPinEl.style.top = `${lp.y}px`;
+      }
+    }
+    loop();
+  })();
+  </script>
+</body>
+</html>
